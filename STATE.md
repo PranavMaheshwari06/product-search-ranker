@@ -3,7 +3,8 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: P8 (docs). Chunk 5 (P6) done 2026-11-25; P7 done 2026-12-01
+Next: Stage L, starting with L2 (`docker compose up`, one full DAG run); L3 is a STOP for the
+AWS budget. Stage C is complete (P7, P8 done 2026-12-01)
 
 ## Chunks (one cloud session per chunk; `/build` does the first unfinished one, then stops)
 Sonnet: well-specified, self-contained work. Opus: work that has to hold many earlier modules
@@ -37,7 +38,9 @@ Between chunks: new session, `/check`, then `/build`.
 - [x] P7 API, UI, Lambda adapter, metrics endpoint (2026-12-01: `psr build-demo` 50,000 products;
   `reports/demo.json` recall@100 on the full indexes + CPU latency; API image answers
   `/search?q=usb+cable`; Lambda image answers a function-URL event through the local emulator)
-- [ ] P8 README, design notes, decision memo, UNVERIFIED complete
+- [x] P8 README, design notes, decision memo, UNVERIFIED complete (2026-12-01: README, six
+  `docs/notes/*.md`, `docs/decision_memo.md`; `tests/test_docs.py` checks every doc number
+  against `reports/*.json`; data card unchanged, it is rendered by `psr prepare`)
 
 ## Stage L (VS Code, personal laptop)
 - [x] L0 Clone, `uv sync`, gates green, work through UNVERIFIED (2026-11-04: torch and
@@ -397,6 +400,26 @@ One line each: date, decision, reason.
   `q` fails validation, metrics test checks counts. Accepted, not fixed: e5 not pinned to a hub
   revision (offline load by name needs `refs/main`); base images pinned by tag; a failed index load
   is retried on every request.
+
+- 2026-12-01: P8 numbers rule enforced by `tests/test_docs.py` (runs in CI): every decimal and
+  every integer of 1,000 or more in README.md and `docs/**/*.md` (not SPEC.md, CHECKS.md) must be
+  stored in `reports/*.json`, or be a named config value (`CONFIG_VALUES`: gate margin, bootstrap
+  count, demo size, Lambda memory, long-bullet threshold). Not checked: integers below 1,000 and
+  whether a number sits under the right key (left to review). Derived numbers are written in
+  words ("about a third").
+- 2026-12-01: P8 drafts by `impl` (Sonnet) from the reports; main session checked the claims
+  against the code and reports. Review (comment-analyzer, python-reviewer on the docs test).
+  Fixed: LLM usage scope (val + test + train sample, hard queries only); RRF recall comparison
+  favours RRF (deeper lists), now said wherever it is cited; "same winner" is ltr_qu over ltr,
+  which humans cannot separate either, and the 3/3 CI-excluding pairs are all bm25 pairs; the
+  judge scores systems higher although per pair it often marks a human E as S or I ("inflates"
+  dropped, cause not examined); latency is the in-process search function, not HTTP; reserved
+  concurrency limits spend rate, not the monthly bill; memo risks add one training run per model;
+  docs test catches unit suffixes, numeric code spans, counts that look like years or shas.
+- 2026-12-01: Known gap, not fixed: the Lambda image bakes in the model and demo index and never
+  reads S3 (`PSR_BUCKET` is set, unused), so `psr publish` does not reach the API; a new model needs
+  a new image. The DAG has no `build-demo` task, so it publishes a demo index only if one was built
+  by hand. Both stated in README and `docs/notes/pipeline-gate.md`.
 
 - 2026-11-25: P6 review (python, silent-failure, security; Sonnet). Fixed: `published_metrics.json`
   is uploaded last; publish refuses candidate metrics older than `models/ltr.txt` or without an

@@ -1,0 +1,63 @@
+# Serving on Lambda
+
+## Problem
+The study re-ranks short lists of judged candidates. A search box has no such list: the system has
+to find candidates in a whole catalogue first, then rank them, and answer fast enough to use. The
+demo has to do this on a small, cheap deployment (one Lambda function, no always-on server), with
+a public URL that must not run up a bill, and without claiming that its scores are the evaluated
+ones.
+
+## Options considered
+- Index the whole catalogue: closest to the study, but too large to
+  bake into a Lambda image and to build for a demo. We built a smaller demo index.
+- Measure recall on the demo index: easy, but half of its products are the test queries' own
+  candidates, which would inflate recall. We measure recall on the full locale indexes.
+- Fix the train and serve differences: possible by indexing more, but the demo corpus is small by
+  design. The skew is documented, not fixed.
+
+## Decision
+`psr build-demo` builds an index of `50,000` products. The test candidates alone are more than
+that budget, so test queries are taken in seeded order (`seed 0`) and add their candidates up to
+half the budget, then seeded random products fill the rest. The embeddings are rows of the full
+GPU-built indexes.
+`/search` runs BM25 top 200 and dense top 200, fuses them with RRF (`k = 60`), keeps the top 100
+and gives them to the LightGBM model, which returns the top k with a score. `/explain` returns
+LightGBM per-feature contributions. A query with no token left after tokenization returns nothing
+and is counted in `psr_zero_results_total`.
+The Lambda image (`Dockerfile.lambda`) holds the locked CPU dependencies, the e5 model, the model
+file and the demo index; the handler is Mangum around the FastAPI app. Terraform creates a
+function URL without authorization, GET-only CORS, memory `3008` MB, a `30` s timeout, and reserved
+concurrency `2`, which limits how fast a public URL can spend (it does not cap the monthly bill;
+the budget alert only e-mails). The AWS budget for the project is
+at most `5` EUR.
+Train and serve differ, and this is kept as it is: at serve time the BM25 features use the IDF of
+the demo corpus, and the rank features and `n_candidates` are taken over 100 retrieved candidates,
+while training saw the full-corpus IDF and the judged lists. API scores are therefore not the
+evaluated `ltr` system and are not cited as such.
+
+## Evidence
+`reports/demo.json` → `demo_index`: us 37,353 products, es 12,647 products, 1,195 test queries
+complete.
+`reports/demo.json` → `recall@100` (full indexes, `all`, 11,372 queries): bm25 0.5586
+[0.5519, 0.5653]; dense 0.5904 [0.584, 0.5968]; RRF 0.641 [0.6346, 0.6474]. By locale, RRF is 0.635
+in us and 0.663 in es.
+`reports/demo.json` → `comparisons`: RRF vs bm25 +0.0824 [0.0787, 0.0862]; RRF vs dense +0.0506
+[0.0473, 0.054]; both p ≤ 0.0001. RRF draws on 200 per retriever and the single lists have 100, so
+the comparison favours RRF. Fusion helps at retrieval, unlike at re-ranking, where hybrid scores
+0.7227 and dense 0.7307 (`reports/metrics.json` → `systems`). A large share of Exact products
+never reaches the re-ranker.
+`reports/demo.json` → `latency_ms`: p50 106.1, p95 141.7, mean 108.1 over 500 queries, k 10, CPU,
+16 cores, 8 torch threads, after one warm-up per locale.
+Cold start was seen only under the local Lambda emulator and is not in a report. The first call
+was slow because the model loads on first use; later calls were fast.
+
+## Limits
+- Latency is this laptop's CPU, not Lambda's. Lambda cold start, peak memory and the read-only
+  filesystem are unchecked on AWS.
+- The page's JavaScript (search, "why" toggle) never ran in a browser here.
+- Nothing is applied on AWS yet (stage L3, needs the user's budget). No live URL exists.
+- Recall is for the retrieval stage on the full indexes. The demo index of `50,000` products
+  would give different numbers.
+- A small demo corpus changes BM25 IDF and the ranks, so API results can differ from the
+  evaluated `ltr` on the same query.
+- The e5 model is not pinned to a hub revision, and a failed index load is retried on every request.
