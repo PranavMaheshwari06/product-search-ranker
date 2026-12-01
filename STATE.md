@@ -3,7 +3,7 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: P7 report rerun on the committed code (`psr build-demo`), then P8. Chunk 5 (P6) done 2026-11-25
+Next: P8 (docs). Chunk 5 (P6) done 2026-11-25; P7 done 2026-12-01
 
 ## Chunks (one cloud session per chunk; `/build` does the first unfinished one, then stops)
 Sonnet: well-specified, self-contained work. Opus: work that has to hold many earlier modules
@@ -126,6 +126,23 @@ accuracy 0.7688 [0.7119, 0.8194], kappa 0.6677 [0.5785, 0.7392]. Usage: 695 call
 input and 93,918 output tokens, latency p50 5.996 s, p95 6.822 s; no cost (prices unset).
 Several of the 20 disagreement examples look like human-label errors (e.g. "1 1/4” npt": 1/4"
 fittings labelled E by humans, I by the judge); not counted, so not claimed as a number.
+
+Retrieval stage and serving (`reports/demo.json`, `psr build-demo`, 2026-12-01, git sha 3e1d5f2):
+recall@100 of each candidate list on the full locale indexes (about 650k products), all 11,372
+test queries with an Exact product (1 us query has none):
+
+| Candidate list | us | es | all | 95% CI (all) |
+|---|---|---|---|---|
+| bm25 top 100 | 0.5496 | 0.592 | 0.5586 | [0.5519, 0.5653] |
+| dense top 100 | 0.5908 | 0.5888 | 0.5904 | [0.584, 0.5968] |
+| RRF of bm25 200 + dense 200, top 100 | 0.635 | 0.663 | 0.641 | [0.6346, 0.6474] |
+
+RRF vs bm25 +0.0824 [0.0787, 0.0862], RRF vs dense +0.0506 [0.0473, 0.054]. Fusion helps at
+retrieval, unlike re-ranking (hybrid < dense there); its top 100 draws on 200 per retriever. About
+a third of Exact products never reach the re-ranker. Demo index 50,000 products (us 37,353,
+es 12,647), 1,195 test queries complete. `/search` latency on it, laptop CPU (16 cores, 8 torch
+threads), 500 queries: p50 106.1 ms, p95 141.7 ms, mean 108.1 ms. A first run without a per-locale
+warm-up gave p95 490.5 ms (first es query timed cold); not kept.
 
 bm25 by slice (all locales): negation 0.5624 [0.5476, 0.5772] (1,143 queries) is the weakest;
 number_or_unit 0.6582, len_6_plus 0.6717, brand_in_query 0.7235. Full table in

@@ -1,0 +1,136 @@
+{
+ "updated": "2026-12-01",
+ "git_sha": "3e1d5f22b56635f039b4cdc2c6bf8c7d9d6ee678",
+ "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177",
+ "split": "test",
+ "retrieve_per_system": 200,
+ "rerank": 100,
+ "recall@100": {
+  "bm25": {
+   "us": {
+    "recall": 0.5496,
+    "ci95": [
+     0.5419,
+     0.5571
+    ],
+    "n_queries": 8955
+   },
+   "es": {
+    "recall": 0.592,
+    "ci95": [
+     0.5782,
+     0.606
+    ],
+    "n_queries": 2417
+   },
+   "all": {
+    "recall": 0.5586,
+    "ci95": [
+     0.5519,
+     0.5653
+    ],
+    "n_queries": 11372
+   }
+  },
+  "dense": {
+   "us": {
+    "recall": 0.5908,
+    "ci95": [
+     0.5834,
+     0.5982
+    ],
+    "n_queries": 8955
+   },
+   "es": {
+    "recall": 0.5888,
+    "ci95": [
+     0.5756,
+     0.602
+    ],
+    "n_queries": 2417
+   },
+   "all": {
+    "recall": 0.5904,
+    "ci95": [
+     0.584,
+     0.5968
+    ],
+    "n_queries": 11372
+   }
+  },
+  "rrf": {
+   "us": {
+    "recall": 0.635,
+    "ci95": [
+     0.6278,
+     0.6422
+    ],
+    "n_queries": 8955
+   },
+   "es": {
+    "recall": 0.663,
+    "ci95": [
+     0.6504,
+     0.6756
+    ],
+    "n_queries": 2417
+   },
+   "all": {
+    "recall": 0.641,
+    "ci95": [
+     0.6346,
+     0.6474
+    ],
+    "n_queries": 11372
+   }
+  }
+ },
+ "comparisons": [
+  {
+   "a": "rrf",
+   "b": "bm25",
+   "locale": "all",
+   "delta": 0.0824,
+   "ci95": [
+    0.0787,
+    0.0862
+   ],
+   "p_value": 0.0001,
+   "n_queries": 11372
+  },
+  {
+   "a": "rrf",
+   "b": "dense",
+   "locale": "all",
+   "delta": 0.0506,
+   "ci95": [
+    0.0473,
+    0.054
+   ],
+   "p_value": 0.0001,
+   "n_queries": 11372
+  }
+ ],
+ "n_excluded_no_exact": {
+  "us": 1,
+  "es": 0
+ },
+ "demo_index": {
+  "n_products": {
+   "us": 37353,
+   "es": 12647
+  },
+  "n_test_queries": 1195,
+  "built": "2026-12-01"
+ },
+ "latency_ms": {
+  "p50": 106.1,
+  "p95": 141.7,
+  "mean": 108.1,
+  "n_queries": 500,
+  "k": 10,
+  "device": "cpu",
+  "cpu_count": 16,
+  "torch_threads": 8
+ }
+}
