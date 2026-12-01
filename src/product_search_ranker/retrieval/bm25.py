@@ -25,16 +25,10 @@ def index_dir(locale: str, field: str = "all", fixtures: bool = False) -> Path:
     return config.indexes_dir(fixtures) / f"bm25_{locale}_{field}"
 
 
-def build(locale: str, field: str = "all", fixtures: bool = False) -> Path:
-    """Build and save one index; skipped when it already exists."""
-    out = index_dir(locale, field, fixtures)
-    if (out / "product_ids.txt").exists():
-        print(f"exists {out}")
-        return out
+def write_index(products: pd.DataFrame, locale: str, field: str, out: Path) -> Path:
+    """Index `products` (rows in this order) into `out`, written atomically."""
     t0 = time.time()
     cols = list(FIELDS[field])
-    path = config.processed_dir(fixtures) / f"products_{locale}.parquet"
-    products = pd.read_parquet(path, columns=["product_id", *cols])
     # Token ids are built here so the corpus is never held as millions of token strings.
     vocab: dict[str, int] = {}
     corpus = [
@@ -52,24 +46,40 @@ def build(locale: str, field: str = "all", fixtures: bool = False) -> Path:
     return out
 
 
+def build(locale: str, field: str = "all", fixtures: bool = False) -> Path:
+    """Build and save one index; skipped when it already exists."""
+    out = index_dir(locale, field, fixtures)
+    if (out / "product_ids.txt").exists():
+        print(f"exists {out}")
+        return out
+    path = config.processed_dir(fixtures) / f"products_{locale}.parquet"
+    products = pd.read_parquet(path, columns=["product_id", *FIELDS[field]])
+    return write_index(products, locale, field, out)
+
+
 class Bm25Index:
     """A loaded index plus the product_id -> row lookup."""
 
-    def __init__(self, locale: str, field: str = "all", fixtures: bool = False):
-        path = build(locale, field, fixtures)
+    def __init__(
+        self, locale: str, field: str = "all", fixtures: bool = False, path: Path | None = None
+    ):
+        path = path or build(locale, field, fixtures)
         self.locale = locale
         self.retriever = bm25s.BM25.load(path, show_progress=False)
-        ids = (path / "product_ids.txt").read_text().split("\n")
-        self.row = {pid: i for i, pid in enumerate(ids)}
+        self.ids = (path / "product_ids.txt").read_text().split("\n")
+        self.row = {pid: i for i, pid in enumerate(self.ids)}
+
+    def all_scores(self, query: str) -> np.ndarray:
+        """BM25 score of `query` for every product of the index, in index order."""
+        ids = self.retriever.get_tokens_ids(tokenize(query, self.locale))
+        if not ids:
+            return np.zeros(len(self.ids), dtype=np.float32)
+        return self.retriever.get_scores(ids)
 
     def scores(self, query: str, product_ids) -> np.ndarray:
         """BM25 score of `query` for each product, read from the full-index score vector."""
         rows = np.fromiter((self.row[p] for p in product_ids), dtype=np.int64)
-        tokens = tokenize(query, self.locale)
-        ids = self.retriever.get_tokens_ids(tokens)
-        if not ids:
-            return np.zeros(len(rows), dtype=np.float32)
-        return self.retriever.get_scores(ids)[rows]
+        return self.all_scores(query)[rows]
 
 
 def score(df: pd.DataFrame, fixtures: bool = False, field: str = "all") -> np.ndarray:

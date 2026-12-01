@@ -25,7 +25,7 @@ variable "budget_email" {
 }
 
 variable "reserved_concurrency" {
-  description = "Max concurrent Lambda runs. A new account with a 10-run quota rejects any reservation; set -1 there."
+  description = "Max concurrent Lambda runs (caps what the public URL can cost). A new account with a 10-run quota rejects any reservation; set -1 there."
   type        = number
-  default     = 5
+  default     = 2
 }

@@ -121,15 +121,18 @@ def embed(locale: str, fixtures: bool = False) -> Path:
 class DenseIndex:
     """Saved product embeddings plus the product_id -> row lookup."""
 
-    def __init__(self, locale: str, fixtures: bool = False):
-        path = index_dir(locale, fixtures)
-        if not (path / "embeddings.npy").exists():
-            if not fixtures:
-                raise SystemExit(f"{path} is missing: run `psr embed` first (a GPU job)")
-            embed(locale, fixtures)
+    def __init__(self, locale: str, fixtures: bool = False, path: Path | None = None):
+        if path is None:
+            path = index_dir(locale, fixtures)
+            if not (path / "embeddings.npy").exists():
+                if not fixtures:
+                    raise SystemExit(f"{path} is missing: run `psr embed` first (a GPU job)")
+                embed(locale, fixtures)
         self.emb = np.load(path / "embeddings.npy", mmap_mode="r")
-        ids = (path / "product_ids.txt").read_text().split("\n")
-        self.row = {pid: i for i, pid in enumerate(ids)}
+        self.ids = (path / "product_ids.txt").read_text().split("\n")
+        self.row = {pid: i for i, pid in enumerate(self.ids)}
+        if len(self.ids) != len(self.emb):
+            raise SystemExit(f"{path}: {len(self.emb):,} embeddings for {len(self.ids):,} ids")
 
 
 def score(df: pd.DataFrame, fixtures: bool = False) -> np.ndarray:

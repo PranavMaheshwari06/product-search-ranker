@@ -1,0 +1,34 @@
+# Lambda image: same payload as Dockerfile.api, served through Mangum (serve/lambda_handler.py).
+FROM public.ecr.aws/lambda/python:3.12
+
+COPY --from=ghcr.io/astral-sh/uv:0.9.21 /uv /usr/local/bin/uv
+# LightGBM's OpenMP runtime.
+RUN dnf install -y libgomp && dnf clean all
+
+WORKDIR /build
+COPY pyproject.toml uv.lock README.md ./
+# `uv sync --frozen` installs exactly the locked sources and hashes (as Dockerfile.api does).
+# The venv uses the runtime's own Python; PYTHONPATH below makes its packages importable.
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON=/var/lang/bin/python UV_PYTHON_DOWNLOADS=never
+RUN uv sync --frozen --no-default-groups --group cpu --no-editable --no-install-project --no-cache
+COPY src ./src
+RUN uv sync --frozen --no-default-groups --group cpu --no-editable --no-cache
+
+# The filesystem is read-only except /tmp; caches go there. HF_HUB_OFFLINE is set after the download.
+ENV PYTHONPATH=/opt/venv/lib/python3.12/site-packages \
+    PSR_HOME=/opt/psr \
+    HF_HOME=/opt/psr/hf_cache \
+    MPLCONFIGDIR=/tmp/matplotlib \
+    NUMBA_CACHE_DIR=/tmp/numba \
+    XDG_CACHE_HOME=/tmp/.cache
+RUN mkdir -p /opt/psr/hf_cache && /opt/venv/bin/python -c \
+    'from sentence_transformers import SentenceTransformer; SentenceTransformer("intfloat/multilingual-e5-small")'
+ENV HF_HUB_OFFLINE=1
+
+COPY models/ltr.txt models/ltr_meta.json /opt/psr/models/
+COPY indexes/demo /opt/psr/indexes/demo
+# Lambda runs the function as an unprivileged user.
+RUN chmod -R a+rX /opt/psr /opt/venv
+
+WORKDIR ${LAMBDA_TASK_ROOT}
+CMD ["product_search_ranker.serve.lambda_handler.handler"]

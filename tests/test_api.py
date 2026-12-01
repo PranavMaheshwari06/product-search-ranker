@@ -1,0 +1,110 @@
+import shutil
+
+import pytest
+from fastapi.testclient import TestClient
+from mangum import Mangum
+
+from product_search_ranker.cli import main
+from product_search_ranker.rank import features
+from product_search_ranker.retrieval import dense
+from product_search_ranker.serve import app as api
+from product_search_ranker.serve import lambda_handler
+
+from .conftest import FIXTURE, fake_encode
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    """Fixture data, a trained fixture model and a 600-product demo index behind the API."""
+    root = tmp_path_factory.mktemp("home")
+    (root / "tests" / "fixtures").mkdir(parents=True)
+    shutil.copy(FIXTURE, root / "tests" / "fixtures" / FIXTURE.name)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("PSR_HOME", str(root))
+        mp.setenv("PSR_DATA_MODE", "fixtures")
+        mp.setattr(dense, "encode", fake_encode)
+        main(["--fixtures", "prepare"])
+        main(["--fixtures", "train"])
+        main(["--fixtures", "build-demo", "--n-products", "600"])
+        api.reset_index()
+        yield TestClient(api.app)
+        api.reset_index()
+
+
+def test_search_returns_k_ranked_results(client):
+    r = client.get("/search", params={"q": "usb cable", "k": 5})
+    assert r.status_code == 200
+    results = r.json()["results"]
+    assert [h["rank"] for h in results] == [1, 2, 3, 4, 5]
+    scores = [h["score"] for h in results]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_explain_adds_up_to_the_score(client):
+    top = client.get("/search", params={"q": "usb cable"}).json()["results"][0]
+    r = client.get("/explain", params={"q": "usb cable", "product_id": top["product_id"]})
+    assert r.status_code == 200
+    why = r.json()
+    assert list(why["contributions"]) == features.FEATURES
+    assert why["bias"] + sum(why["contributions"].values()) == pytest.approx(top["score"], abs=1e-6)
+
+
+def _count(name, **labels):
+    return api.registry.get_sample_value(name, labels) or 0.0
+
+
+def test_metrics_count_searches(client):
+    before = _count("psr_requests_total", endpoint="search")
+    timed = _count("psr_search_seconds_count")
+    client.get("/search", params={"q": "usb cable"})
+    client.get("/search", params={"q": "usb", "k": 0})  # 422: rejected before the handler
+    text = client.get("/metrics").text
+    for name in ("psr_search_seconds", "psr_zero_results_total", "psr_requests_total"):
+        assert name in text
+    assert _count("psr_requests_total", endpoint="search") == before + 1
+    assert _count("psr_search_seconds_count") == timed + 1
+
+
+def test_query_without_words_is_a_counted_zero_result(client):
+    zero = _count("psr_zero_results_total")
+    r = client.get("/search", params={"q": "!!! ??"})
+    assert r.status_code == 200 and r.json()["results"] == []
+    assert _count("psr_zero_results_total") == zero + 1
+
+
+def test_missing_index_answers_503(client, monkeypatch, tmp_path):
+    api.reset_index()
+    monkeypatch.setenv("PSR_HOME", str(tmp_path))
+    try:
+        assert client.get("/health").status_code == 503
+        assert client.get("/search", params={"q": "usb"}).status_code == 503
+    finally:
+        api.reset_index()
+
+
+def test_health_and_page(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "<form" in page.text
+
+
+@pytest.mark.parametrize(
+    "path, params, status",
+    [
+        ("/search", {"q": "  "}, 422),
+        ("/search", {"q": ""}, 422),
+        ("/search", {"q": "x" * 201}, 422),
+        ("/search", {"q": "usb", "locale": "de"}, 422),
+        ("/search", {"q": "usb", "k": 0}, 422),
+        ("/search", {"q": "usb", "k": 101}, 422),
+        ("/explain", {"q": "usb", "product_id": "x" * 33}, 422),
+        ("/explain", {"q": "usb cable", "product_id": "not-a-product"}, 404),
+    ],
+)
+def test_validation(client, path, params, status):
+    assert client.get(path, params=params).status_code == status
+
+
+def test_lambda_handler_wraps_the_app():
+    assert isinstance(lambda_handler.handler, Mangum)

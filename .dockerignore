@@ -7,8 +7,11 @@
 .pytest_cache
 .ruff_cache
 data
-indexes
-models
+indexes/*
+!indexes/demo
+models/*
+!models/ltr.txt
+!models/ltr_meta.json
 mlruns
 logs
 reports

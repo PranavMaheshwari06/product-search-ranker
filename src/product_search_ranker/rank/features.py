@@ -107,6 +107,21 @@ def text_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def assemble(df: pd.DataFrame, scores: dict) -> pd.DataFrame:
+    """The FEATURES for `df`'s rows from their BM25 field scores and `dense_cos`.
+
+    Training (`build`) and serving (`serve/demo_index.py`) both go through here, so ranks, RRF and
+    `n_candidates` are always taken within the candidate set `df` holds.
+    """
+    out = df[["query_id", "locale", "product_id"]].copy()
+    for name in [*(f"bm25_{f}" for f in bm25.FIELDS), "dense_cos"]:
+        out[name] = np.asarray(scores[name], dtype=np.float64)
+    out["bm25_rank"] = hybrid.ranks(df, out.bm25_all)
+    out["dense_rank"] = hybrid.ranks(df, out.dense_cos)
+    out["rrf_score"] = 1 / (hybrid.K_RRF + out.bm25_rank) + 1 / (hybrid.K_RRF + out.dense_rank)
+    return out.join(text_features(df))
+
+
 def build(split: str, fixtures: bool = False) -> pd.DataFrame:
     """Feature table for a split, rows in the order of the split's parquet file."""
     from product_search_ranker.evaluate.run import data_sha
@@ -130,18 +145,16 @@ def build(split: str, fixtures: bool = False) -> pd.DataFrame:
     cache.mkdir(parents=True, exist_ok=True)
     fp_path.write_text(json.dumps(fp))
     keys = df[KEY_COLUMNS]
-    out = df[["query_id", "locale", "product_id", "label"]].copy()
+    scores = {}
     for field in bm25.FIELDS:
-        out[f"bm25_{field}"] = _cached(
+        scores[f"bm25_{field}"] = _cached(
             cache / f"bm25_{field}.npy", lambda f=field: bm25.score(keys, fixtures, f)
         )
         print(f"{split}: bm25_{field} ready", flush=True)
-    out["dense_cos"] = _cached(cache / "dense_cos.npy", lambda: dense.score(keys, fixtures))
+    scores["dense_cos"] = _cached(cache / "dense_cos.npy", lambda: dense.score(keys, fixtures))
     print(f"{split}: dense_cos ready", flush=True)
-    out["bm25_rank"] = hybrid.ranks(df, out.bm25_all)
-    out["dense_rank"] = hybrid.ranks(df, out.dense_cos)
-    out["rrf_score"] = 1 / (hybrid.K_RRF + out.bm25_rank) + 1 / (hybrid.K_RRF + out.dense_rank)
-    out = out.join(text_features(df))
+    out = assemble(df, scores)
+    out.insert(3, "label", df.label.to_numpy())
     tmp = path.with_name(path.stem + ".tmp.parquet")
     out.to_parquet(tmp, index=False)
     tmp.rename(path)

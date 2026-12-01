@@ -3,7 +3,7 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: chunk 6 (P7, P8; Sonnet) in a new session: `/check`, then `/build`. Chunk 5 (P6) done 2026-11-25
+Next: P7 report rerun on the committed code (`psr build-demo`), then P8. Chunk 5 (P6) done 2026-11-25
 
 ## Chunks (one cloud session per chunk; `/build` does the first unfinished one, then stops)
 Sonnet: well-specified, self-contained work. Opus: work that has to hold many earlier modules
@@ -34,7 +34,9 @@ Between chunks: new session, `/check`, then `/build`.
   test psr_daily 2026-01-01` in Compose succeeded twice on the fixture, 134 s and 112 s wall time
   including container start: run 1 gate "first run", run 2 gate against run 1's published
   metrics; import errors empty; terraform fmt/validate and actionlint ok; logs in `logs/p6_*`)
-- [ ] P7 API, UI, Lambda adapter, metrics endpoint
+- [x] P7 API, UI, Lambda adapter, metrics endpoint (2026-12-01: `psr build-demo` 50,000 products;
+  `reports/demo.json` recall@100 on the full indexes + CPU latency; API image answers
+  `/search?q=usb+cable`; Lambda image answers a function-URL event through the local emulator)
 - [ ] P8 README, design notes, decision memo, UNVERIFIED complete
 
 ## Stage L (VS Code, personal laptop)
@@ -340,6 +342,45 @@ One line each: date, decision, reason.
   builds `serve/`. Compose runs as `AIRFLOW_UID` (default 1000) in group 0; ports bound to
   127.0.0.1; e5 cache at `data/hf_cache`.
 
+- 2026-12-01: Demo index (SPEC 12): the test candidates are 223,022 products, more than the 50,000
+  budget, so test queries in seeded order (seed 0) add their candidates up to half the budget
+  (1,195 queries), then seeded random products fill the rest: us 37,353, es 12,647. Embeddings are
+  rows of the full GPU-built indexes (no new embedding job).
+- 2026-12-01: Recall@100 (SPEC 3) is measured on the full locale indexes over every test query with
+  an Exact product (user-approved), not on the 50k demo index, whose small corpus, half made of the
+  queries' own candidates, would inflate it. bm25, dense and RRF candidate lists each get a row
+  and paired diffs. Latency: `search` on the demo index, CPU (`CUDA_VISIBLE_DEVICES=`), 500
+  queries, after one warm-up per locale. New report `reports/demo.json` (user-approved).
+- 2026-12-01: Serving retrieval: BM25 list = products with score > 0 (zero scores are no evidence),
+  dense top 200, RRF k = 60 over both, top 100 to LTR. A query with no token left after
+  tokenization (stopwords, punctuation) returns no results and counts in `psr_zero_results_total`;
+  otherwise dense always returns something and the counter could never fire.
+- 2026-12-01: `features.assemble` builds the 20 features for training (`features.build`) and
+  serving; the real test feature table rebuilt through it is identical (247,584 rows). A test checks
+  serving features against the training scorers on the demo index's own scores.
+- 2026-12-01: Known skew, not fixed (SPEC 12 design): at serve time `bm25_*` use the IDF of the 50k
+  demo corpus, and `bm25_rank`, `dense_rank`, `rrf_score`, `n_candidates` are taken over 100
+  retrieved candidates; training saw full-corpus IDF and the judged lists. API scores are therefore
+  not the evaluated `ltr` system and are not cited as such.
+- 2026-12-01: Report `git_sha` gets `-dirty` when tracked files differ from HEAD; `demo.json` is
+  regenerated after the P7 code commit so its sha names the code that produced it.
+- 2026-12-01: API: one `DemoIndex` per process, loaded under a lock outside the latency timer;
+  query encoding under a lock (HF fast tokenizers are not thread-safe); a failed load (SystemExit)
+  answers 503 "index unavailable" with the cause logged; `/health` loads the index (readiness);
+  `candidates` cached per (query, locale), 128 entries, so `/explain` reuses `/search` work.
+- 2026-12-01: Images: `Dockerfile.api` (python:3.12-slim) and `Dockerfile.lambda`
+  (lambda/python:3.12) both `uv sync --frozen` the cpu group (Lambda into `/opt/venv` via
+  `PYTHONPATH`, keeping the lock's sources and hashes; an `uv export --no-hashes` +
+  `unsafe-best-match` install was dropped after review). e5 is downloaded at build time,
+  `HF_HUB_OFFLINE=1` at run time. Sizes: api 3.62 GB, lambda 4.19 GB (uncompressed).
+- 2026-12-01: Terraform `reserved_concurrency` default 5 -> 2 (security review: a public URL against
+  a 5 EUR budget). Timeout stays 30 s: the first local emulator call took 13.9 s (lazy model load).
+- 2026-12-01: P7 review (python, silent-failure, fastapi, security; Sonnet). Fixed: the items above,
+  atomic demo swap (rename aside, then swap), `select` checks every chosen product exists, blank
+  `q` fails validation, metrics test checks counts. Accepted, not fixed: e5 not pinned to a hub
+  revision (offline load by name needs `refs/main`); base images pinned by tag; a failed index load
+  is retried on every request.
+
 - 2026-11-25: P6 review (python, silent-failure, security; Sonnet). Fixed: `published_metrics.json`
   is uploaded last; publish refuses candidate metrics older than `models/ltr.txt` or without an
   ltr NDCG@10; the gate rejects NaN and a negative margin; `local:` targets must be absolute;
@@ -361,9 +402,25 @@ when it is confirmed or fixed.
   judge --provider gemini --record`, commit `tests/fixtures/replay/`, then add `psr --fixtures
   judge` and `psr --fixtures agreement` to `ci.yml`.
 
+- CI has no `psr --fixtures train` step and evaluates only bm25, not `bm25,ltr` (SPEC 13; the
+  `ci.yml` comment says P3 adds both, it did not). `ltr` features need the e5 model, which CI would
+  have to download or cache. Check: add both to `ci.yml`, push, run is green.
+- `deploy/compose.yaml`: P6 ran only `build`, `run ... airflow dags test` and
+  `list-import-errors`; no run of `up` (`airflow standalone`, the `mlflow` server) is logged.
+  Check in L2.
+- Compose fixture DAG on a fresh clone: `data/hf_cache` does not exist (2026-11-25), so the
+  container has never downloaded e5; its runs relied on caches already on this machine. Check:
+  move `indexes/fixtures` and `data/fixtures_processed` aside, rerun the DAG test.
 - `deploy/terraform/aws`: hashicorp/aws `~> 6.28` (locked 6.74.0). From 6.28 the provider adds
   both public function-URL permissions itself (`lambda_function_url` docs), so none are declared.
   Check in L3: the live URL answers. S3 and ECR have no force_destroy, so `destroy` needs them empty.
+- `serve/static/index.html`: the page's JavaScript (search, "why" toggle) never ran in a browser
+  (no Chrome on this machine). Check: `uv run psr serve`, open http://127.0.0.1:8000, search
+  "usb cable", open "why" on a result.
+- `Dockerfile.lambda` on AWS: only run under the local emulator (first call 13.9 s, then 6 ms;
+  memory not measured). Check in L3: cold start, read-only filesystem, peak memory in the REPORT line.
+- `reports/demo.json` latency is this laptop's CPU (16 cores, 8 torch threads), not Lambda's.
+  Check in L3: time `/search` on the function URL.
 - `pipeline/publish.py` S3 path: tested with a fake client only. Check in L3 with
   `psr publish --target s3://<bucket>/models --dry-run`, then without `--dry-run`.
 

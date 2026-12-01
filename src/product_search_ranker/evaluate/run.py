@@ -98,11 +98,16 @@ def compare(a: pd.DataFrame, b: pd.DataFrame) -> dict:
 
 
 def git_sha() -> str:
+    """HEAD, plus `-dirty` when tracked files differ (the report is then not that commit)."""
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
-        return out.stdout.strip() or "unknown"
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True
+        )
     except OSError:
         return "unknown"
+    sha = out.stdout.strip()
+    return f"{sha}-dirty" if sha and dirty.stdout.strip() else sha or "unknown"
 
 
 def data_sha(fixtures: bool) -> str:

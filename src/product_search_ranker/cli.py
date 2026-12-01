@@ -81,6 +81,23 @@ def _publish(args):
     publish(args.target, fixtures=config.fixtures_mode(args.fixtures), dry_run=args.dry_run)
 
 
+def _build_demo(args):
+    from product_search_ranker.serve import demo_index
+
+    fixtures = config.fixtures_mode(args.fixtures)
+    demo_index.build(args.n_products, fixtures)
+    demo_index.report(fixtures)
+    print("DONE psr build-demo", flush=True)
+
+
+def _serve(args):
+    import uvicorn
+
+    if args.fixtures:
+        os.environ["PSR_DATA_MODE"] = "fixtures"
+    uvicorn.run("product_search_ranker.serve.app:app", host=args.host, port=args.port)
+
+
 def _llm_ping(args):
     from product_search_ranker.llm.client import ping
 
@@ -165,6 +182,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--target", default=target, required=target is None, help=target_help)
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(func=_publish)
+
+    s = sub.add_parser(
+        "build-demo", help="demo index for the API, then demo.json (recall, latency)"
+    )
+    s.add_argument("--n-products", type=int, default=50_000)
+    s.set_defaults(func=_build_demo)
+
+    s = sub.add_parser("serve", help="run the search API and demo page")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.set_defaults(func=_serve)
 
     s = sub.add_parser("llm-ping", help="one tiny LLM call; picks the Gemini Flash model if unset")
     s.add_argument("--provider", choices=("replay", "gemini", "ollama"))
