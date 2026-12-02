@@ -478,9 +478,6 @@ when it is confirmed or fixed.
   judge --provider gemini --record`, commit `tests/fixtures/replay/`, then add `psr --fixtures
   judge` and `psr --fixtures agreement` to `ci.yml`.
 
-- CI has no `psr --fixtures train` step and evaluates only bm25, not `bm25,ltr` (SPEC 13; the
-  `ci.yml` comment says P3 adds both, it did not). `ltr` features need the e5 model, which CI would
-  have to download or cache. Check: add both to `ci.yml`, push, run is green.
 - `deploy/compose.yaml`: P6 ran only `build`, `run ... airflow dags test` and
   `list-import-errors`; no run of `up` (`airflow standalone`, the `mlflow` server) is logged.
   Check in L2.
