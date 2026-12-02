@@ -18,8 +18,14 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
-      - run: uv run psr --fixtures eval --systems bm25
-      # The `psr --fixtures train` smoke step and `ltr` in the eval step are added in P3.
+      # ltr features need the e5 model (dense); cache it instead of downloading it on every run.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-intfloat-multilingual-e5-small-v1  # bump to refresh the cache
+      - run: uv run psr --fixtures prepare
+      - run: uv run psr --fixtures train
+      - run: uv run psr --fixtures eval --systems bm25,ltr
 
   terraform:
     runs-on: ubuntu-latest

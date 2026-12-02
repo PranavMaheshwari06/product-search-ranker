@@ -29,3 +29,9 @@ variable "reserved_concurrency" {
   type        = number
   default     = 2
 }
+
+variable "max_compute_seconds_per_hour" {
+  description = "Search function run time per hour above which the kill switch stops it. At 3008 MB, 60 s/h stays inside the Lambda free tier for a whole month; a demo needs a few seconds per hour."
+  type        = number
+  default     = 60
+}

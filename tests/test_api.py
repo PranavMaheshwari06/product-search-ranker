@@ -87,6 +87,55 @@ def test_health_and_page(client):
     page = client.get("/")
     assert page.status_code == 200
     assert "<form" in page.text
+    for path in ("/static/app.js", "/static/app.css"):
+        assert client.get(path).status_code == 200
+
+
+def test_health_loads_the_query_model(client, monkeypatch):
+    """Ready means the e5 model is loaded too, so no user request pays for it."""
+    calls = []
+    monkeypatch.setattr(dense, "encode", lambda texts: calls.append(texts) or fake_encode(texts))
+    api.reset_index()
+    assert client.get("/health").status_code == 200
+    assert len(calls) == 1
+
+
+def test_query_model_failure_answers_503(client, monkeypatch):
+    def broken(texts):
+        raise OSError("model files missing")
+
+    monkeypatch.setattr(dense, "encode", broken)
+    api.reset_index()
+    try:
+        assert client.get("/health").status_code == 503
+        # Within RETRY_AFTER_S the failure is answered at once, without loading again.
+        monkeypatch.setattr(dense, "encode", fake_encode)
+        assert client.get("/health").status_code == 503
+        monkeypatch.setattr(api, "RETRY_AFTER_S", 0)
+        assert client.get("/health").status_code == 200
+    finally:
+        monkeypatch.setattr(dense, "encode", fake_encode)
+        api.reset_index()
+
+
+def test_security_headers_and_no_inline_code(client):
+    for path in ("/", "/search?q=usb", "/static/app.js", "/search?q=usb&k=0"):  # 422 too
+        h = client.get(path).headers
+        assert "script-src 'self'" in h["content-security-policy"]
+        assert "frame-ancestors 'none'" in h["content-security-policy"]
+        assert h["x-content-type-options"] == "nosniff"
+    page = client.get("/").text
+    assert "<script>" not in page and "<style>" not in page  # CSP allows no inline code
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_api_docs_are_off(client, path):
+    assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/", "/health"])
+def test_head_is_answered(client, path):
+    assert client.head(path).status_code == 200
 
 
 @pytest.mark.parametrize(

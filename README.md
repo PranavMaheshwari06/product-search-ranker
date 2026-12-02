@@ -258,9 +258,13 @@ create: an S3 bucket (versioned, public access blocked), an ECR repository, an I
 function (logs and bucket read), a Lambda function from the container image (name `psr`), a
 function URL, a CloudWatch log group with short retention and a monthly AWS Budgets alert
 (limit and e-mail are variables). The budget is a small personal one, so the function has
-reserved concurrency `2`, which limits how fast a public URL can spend; it does not cap the
-monthly bill, and the budget alert only sends an e-mail. An account with the new-account quota of
-10 concurrent runs rejects any reservation (see `deploy/terraform/aws/variables.tf`).
+reserved concurrency `2`, which limits how fast a public URL can spend but not the total. A kill
+switch stops the function (reserved concurrency `0`) when the budget's actual spend passes 80% or
+the function runs longer than `max_compute_seconds_per_hour` (default `60` s) in an hour; budget
+data arrives hours late, the hourly alarm does not. `terraform apply` turns it back on. The URL
+sends no CORS headers (the page is served from it) and the API sets a content security policy.
+An account with the new-account quota of 10 concurrent runs rejects any reservation (see
+`deploy/terraform/aws/variables.tf`).
 
 The Lambda image bakes in the model and demo index. The DAG's `publish` writes to S3, but the
 function does not read from it (`PSR_BUCKET` is set and unused), so a newly published model

@@ -26,10 +26,18 @@ LightGBM per-feature contributions. A query with no token left after tokenizatio
 and is counted in `psr_zero_results_total`.
 The Lambda image (`Dockerfile.lambda`) holds the locked CPU dependencies, the e5 model, the model
 file and the demo index; the handler is Mangum around the FastAPI app. Terraform creates a
-function URL without authorization, GET-only CORS, memory `3008` MB, a `30` s timeout, and reserved
-concurrency `2`, which limits how fast a public URL can spend (it does not cap the monthly bill;
-the budget alert only e-mails). The AWS budget for the project is
-at most `5` EUR.
+function URL without authorization and without CORS (the page is served from the same URL),
+memory `3008` MB, a `30` s timeout, and reserved concurrency `2`, which limits how fast a public URL
+can spend but not the total. A kill switch caps the total: the budget's actual-spend notification
+(80%) and an hourly CloudWatch alarm on the function's run time (`max_compute_seconds_per_hour`,
+default `60` s) publish to SNS, and a small function sets the search function's reserved
+concurrency to `0`. Budget data arrives hours late; the alarm reacts within the hour. `terraform
+apply` restores the concurrency. A budget notification fires once per month, so after a restore
+in the same month only the hourly alarm can stop the function again. The AWS budget for the project is at most `5` EUR.
+The API loads the demo index and the e5 query model on the first request or `/health`, so a ready
+`/health` means the next search pays no model load. It sends a content security policy (only its
+own script and style files, only its own origin), `nosniff` and `no-referrer`, and has no
+generated API docs.
 Train and serve differ, and this is kept as it is: at serve time the BM25 features use the IDF of
 the demo corpus, and the rank features and `n_candidates` are taken over 100 retrieved candidates,
 while training saw the full-corpus IDF and the judged lists. API scores are therefore not the
@@ -49,7 +57,7 @@ never reaches the re-ranker.
 `reports/demo.json` → `latency_ms`: p50 106.1, p95 141.7, mean 108.1 over 500 queries, k 10, CPU,
 16 cores, 8 torch threads, after one warm-up per locale.
 Cold start was seen only under the local Lambda emulator and is not in a report. The first call
-was slow because the model loads on first use; later calls were fast.
+was slow because the model loaded on first use; later calls were fast. `/health` now does that load.
 
 ## Limits
 - Latency is this laptop's CPU, not Lambda's. Lambda cold start, peak memory and the read-only
@@ -61,3 +69,4 @@ was slow because the model loads on first use; later calls were fast.
 - A small demo corpus changes BM25 IDF and the ranks, so API results can differ from the
   evaluated `ltr` on the same query.
 - The e5 model is not pinned to a hub revision, and a failed index load is retried on every request.
+- The kill switch is tested with a fake client only; it has not fired on AWS.

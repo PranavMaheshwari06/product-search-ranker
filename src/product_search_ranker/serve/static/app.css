@@ -1,0 +1,11 @@
+body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+input[type=search] { flex: 1; min-width: 12rem; padding: .4rem; }
+ol { padding-left: 1.5rem; }
+li { margin: .6rem 0; }
+.meta { color: #555; font-size: .9rem; }
+.error { color: #b00020; }
+table { border-collapse: collapse; margin-top: .4rem; font-size: .9rem; }
+td, th { padding: .15rem .6rem; text-align: left; border-bottom: 1px solid #ddd; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.examples button { margin: .2rem .3rem .2rem 0; }

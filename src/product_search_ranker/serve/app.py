@@ -2,11 +2,13 @@
 
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
@@ -17,7 +19,28 @@ from prometheus_client import (
 
 from product_search_ranker import config
 
-app = FastAPI(title="product-search-ranker")
+STATIC = Path(__file__).parent / "static"
+# A public demo: no generated API docs, and none of their CDN scripts to allow in the CSP.
+app = FastAPI(title="product-search-ranker", docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+# The page loads only its own script and style files (no inline code) and calls only this origin.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; "
+    "frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000",  # browsers ignore it over plain http
+}
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.update(SECURITY_HEADERS)
+    return response
+
 
 # Own registry: re-importing the module (tests) must not hit duplicate-registration errors.
 registry = CollectorRegistry()
@@ -32,6 +55,10 @@ Locale = Literal["us", "es"]
 
 _index = None
 _index_lock = threading.Lock()
+# After a failed load, answer 503 at once for a while: retrying the full load on every anonymous
+# request would only burn compute (and Lambda budget) on a failure that will repeat.
+RETRY_AFTER_S = 60
+_failed_at: float | None = None
 
 
 class IndexUnavailable(RuntimeError):
@@ -39,25 +66,33 @@ class IndexUnavailable(RuntimeError):
 
 
 def get_index():
-    """Load the demo index once; concurrent first requests wait instead of loading it twice."""
-    global _index
+    """Load the demo index and the e5 query model once; concurrent first requests wait instead
+    of loading them twice. Loading e5 here makes /health mean ready, and spares the first user."""
+    global _index, _failed_at
     with _index_lock:
         if _index is None:
-            from product_search_ranker.serve.demo_index import DemoIndex
+            if _failed_at is not None and time.monotonic() - _failed_at < RETRY_AFTER_S:
+                raise IndexUnavailable
+            from product_search_ranker.serve.demo_index import DemoIndex, _query_vectors
 
             try:
-                _index = DemoIndex(config.fixtures_mode())
-            except SystemExit as e:  # a BaseException: it would kill the worker, not answer 503
-                logging.getLogger(__name__).error("demo index failed to load: %s", e)
+                index = DemoIndex(config.fixtures_mode())
+                _query_vectors(["warm up"])
+            # SystemExit (missing index) is a BaseException: it would kill the worker, not answer
+            # 503. Anything else (e5 files missing offline, torch) is also a failed load.
+            except (SystemExit, Exception) as e:
+                logging.getLogger(__name__).error("demo index failed to load: %s", e, exc_info=True)
+                _failed_at = time.monotonic()
                 raise IndexUnavailable from None
+            _index, _failed_at = index, None
         return _index
 
 
 def reset_index() -> None:
-    """Tests: forget the loaded index."""
-    global _index
+    """Tests: forget the loaded index and any failed load."""
+    global _index, _failed_at
     with _index_lock:
-        _index = None
+        _index = _failed_at = None
 
 
 @app.exception_handler(IndexUnavailable)
@@ -88,7 +123,7 @@ def explain(
     return why
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     REQUESTS.labels("health").inc()
     get_index()  # ready only when the index and model load (503 otherwise)
@@ -100,6 +135,6 @@ def metrics():
     return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def index_page():
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
+    return FileResponse(STATIC / "index.html")

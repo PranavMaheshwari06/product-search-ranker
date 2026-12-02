@@ -8,5 +8,9 @@ terraform {
       # for a public URL; earlier 6.x adds only lambda:InvokeFunctionUrl.
       version = "~> 6.28"
     }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 }

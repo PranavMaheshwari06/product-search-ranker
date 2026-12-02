@@ -42,6 +42,28 @@ Between chunks: new session, `/check`, then `/build`.
   `docs/notes/*.md`, `docs/decision_memo.md`; `tests/test_docs.py` checks every doc number
   against `reports/*.json`; data card unchanged, it is rendered by `psr prepare`)
 
+## Hardening H (before L3; from the 2026-12-02 repo review, ran alongside L2 in another chat)
+- [x] H1 Kill switch: budget (actual > 80%) and an hourly alarm on the search function's run time
+  (`max_compute_seconds_per_hour`, default 60) publish to SNS; a small Lambda
+  (`deploy/terraform/aws/kill_switch.py`) sets its reserved concurrency to 0. `terraform apply`
+  re-enables.
+- [x] H2 mlflow 3.17.2 -> 3.18.0 (CVE-2026-53995); `pip-audit` of the cpu group: no known
+  vulnerabilities
+- [x] H3 `/health` loads the index and the e5 query model; any failed load answers 503 for 60 s
+  without retrying (no compute burnt per anonymous request), traceback logged
+- [x] H4 Demo page says it is a 50,000-product sample and that scores are not the evaluated
+  system; five example queries whose top 3 served results are all human-labelled Exact
+- [x] H5 CSP (own script and style files only, inline code moved to `static/app.js`,
+  `static/app.css`), nosniff, no-referrer, HSTS
+- [x] H6 `/docs`, `/redoc`, `/openapi.json` off
+- [x] H7 HEAD answers on `/` and `/health`
+- [x] H8 Function URL without CORS (the page is same-origin)
+- [x] H9 CI: `psr --fixtures prepare`, `train`, `eval --systems bm25,ltr`, e5 cached
+- Reviewed, not changed: duplicate listings (same title, other ASIN) are catalogue data, deduping
+  by title would hide real variants; Lambda never reads S3 and the DAG has no `build-demo` (a new
+  model needs a new image; documented); base images pinned by tag; Lambda memory is set in L3
+  from the measured peak; an unhandled 500 has no CSP (plain-text body).
+
 ## Stage L (VS Code, personal laptop)
 - [x] L0 Clone, `uv sync`, gates green, work through UNVERIFIED (2026-11-04: torch and
   sentence-transformers added, BM25 indexes rebuilt, bm25 test row reproduced)
@@ -421,6 +443,16 @@ One line each: date, decision, reason.
   a new image. The DAG has no `build-demo` task, so it publishes a demo index only if one was built
   by hand. Both stated in README and `docs/notes/pipeline-gate.md`.
 
+- 2026-12-02: Hardening H after a full repo review (base gate, CI history, reports recomputed from
+  runs, live API probe, load test, pip-audit). Terraform provider `hashicorp/archive` (~> 2.7,
+  locked 2.8.1) added to zip the kill-switch function; mlflow 3.18.0 brings `python-multipart` in
+  as its own dependency. No new direct Python dependency. Alarm default 60 s/h: at 3008 MB that is
+  inside the Lambda free tier for a month (review found 300 s/h could spend unseen). Reviews:
+  security, python (Sonnet); fixed: threshold, failed-load backoff, broad catch with traceback,
+  HSTS, header test on 422, CI cache key version. Accepted: a 500 without CSP.
+  Live check on the real demo index (CPU): `/health` 200 after loading index + e5, then the first
+  `/search` 98 ms; HEAD 200 on `/` and `/health`; docs routes 404; the four headers present.
+
 - 2026-11-25: P6 review (python, silent-failure, security; Sonnet). Fixed: `published_metrics.json`
   is uploaded last; publish refuses candidate metrics older than `models/ltr.txt` or without an
   ltr NDCG@10; the gate rejects NaN and a negative margin; `local:` targets must be absolute;
@@ -435,6 +467,10 @@ One line each: date, decision, reason.
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
 when it is confirmed or fixed.
+
+- `deploy/terraform/aws` kill switch: tested with a fake client only. Check in L3: publish a test
+  message to the `psr-kill-switch` topic, the function URL answers 429, `terraform apply` restores
+  it. Also check that the budget notification reaches the topic (budgets console test).
 
 - `llm/client.py` ollama provider: never called (gemini ran for `psr qu` on 2026-11-24). Check:
   `PSR_LLM_PROVIDER=ollama uv run psr llm-ping` with a local Ollama.
@@ -454,7 +490,8 @@ when it is confirmed or fixed.
 - `deploy/terraform/aws`: hashicorp/aws `~> 6.28` (locked 6.74.0). From 6.28 the provider adds
   both public function-URL permissions itself (`lambda_function_url` docs), so none are declared.
   Check in L3: the live URL answers. S3 and ECR have no force_destroy, so `destroy` needs them empty.
-- `serve/static/index.html`: the page's JavaScript (search, "why" toggle) never ran in a browser
+- `serve/static/index.html` + `app.js`: the page's JavaScript (search, "why" toggle, example
+  queries) never ran in a browser
   (no Chrome on this machine). Check: `uv run psr serve`, open http://127.0.0.1:8000, search
   "usb cable", open "why" on a result.
 - `Dockerfile.lambda` on AWS: only run under the local emulator (first call 13.9 s, then 6 ms;
