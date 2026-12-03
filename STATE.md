@@ -3,8 +3,8 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: Stage L, starting with L2 (`docker compose up`, one full DAG run); L3 is a STOP for the
-AWS budget. Stage C is complete (P7, P8 done 2026-12-01)
+Next: L3, which starts with a **STOP**: the user sets the AWS budget. L2 done 2026-12-03.
+Stage C is complete (P7, P8 done 2026-12-01)
 
 ## Chunks (one cloud session per chunk; `/build` does the first unfinished one, then stops)
 Sonnet: well-specified, self-contained work. Opus: work that has to hold many earlier modules
@@ -42,7 +42,7 @@ Between chunks: new session, `/check`, then `/build`.
   `docs/notes/*.md`, `docs/decision_memo.md`; `tests/test_docs.py` checks every doc number
   against `reports/*.json`; data card unchanged, it is rendered by `psr prepare`)
 
-## Hardening H (before L3; from the 2026-12-02 repo review, ran alongside L2 in another chat)
+## Hardening H (before L3; from the 2026-12-02 repo review; done before L2 started)
 - [x] H1 Kill switch: budget (actual > 80%) and an hourly alarm on the search function's run time
   (`max_compute_seconds_per_hour`, default 60) publish to SNS; a small Lambda
   (`deploy/terraform/aws/kill_switch.py`) sets its reserved concurrency to 0. `terraform apply`
@@ -69,7 +69,11 @@ Between chunks: new session, `/check`, then `/build`.
   sentence-transformers added, BM25 indexes rebuilt, bm25 test row reproduced)
 - [x] L1 Only if the cloud Gemini key failed: real judge + query-understanding runs (user reviews)
   (2026-11-24, done as chunk 4 on this machine)
-- [ ] L2 `docker compose up`, one full DAG run, screenshot of the run history
+- [x] L2 `docker compose up`, one full DAG run, screenshot of the run history (2026-12-03: fresh
+  state, every fixture output moved aside and no `data/hf_cache`; `up -d airflow mlflow`; the
+  scheduler's `scheduled__2026-12-03` run took 4 min 9 s, all 7 tasks success, gate "first run";
+  MLflow server answered `/health` 200 and listed the `ltr` runs; import errors none; screenshot
+  `docs/img/l2_airflow_run.png`; page checked in headless Chromium, see Decision log)
 - [ ] L3 AWS: **STOP**, user sets the budget; `terraform apply`, publish, live URL, 2-min video
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
 
@@ -464,6 +468,17 @@ One line each: date, decision, reason.
   up (SPEC 11 wording); `train` overwrites the local model and `reports/ltr_importance.png` before
   the gate (only the published copy is gated); actions and base image pinned by tag, not digest.
 
+- 2026-12-03: L2 found `mlflow server` exits 1 on the `./mlruns` file store (MLflow 3.17+ needs
+  `MLFLOW_ALLOW_FILE_STORE=true`; `ltr.train` set it only for its own process). Set in the shared
+  Compose environment. Local build note: Docker's `credsStore: desktop.exe` cannot run from this
+  WSL distro (exec format error), so L2 built with a throwaway `DOCKER_CONFIG` holding `{}`;
+  `~/.docker/config.json` unchanged. The api service was not started (memory).
+- 2026-12-03: Page check without host Chrome (no sudo for its libraries): `psr serve` ran inside
+  `psr-airflow-1` on the real demo index (`PSR_DATA_MODE` cleared), and a throwaway
+  `python:3.12-slim` container on `psr_default` ran Playwright Chromium (not a project
+  dependency). "usb cable" gave 10 results, "why" a 22-row table (20 features, bias, header),
+  example "thick socks" 10 results; no console, page or CSP errors.
+
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
 when it is confirmed or fixed.
@@ -478,19 +493,9 @@ when it is confirmed or fixed.
   judge --provider gemini --record`, commit `tests/fixtures/replay/`, then add `psr --fixtures
   judge` and `psr --fixtures agreement` to `ci.yml`.
 
-- `deploy/compose.yaml`: P6 ran only `build`, `run ... airflow dags test` and
-  `list-import-errors`; no run of `up` (`airflow standalone`, the `mlflow` server) is logged.
-  Check in L2.
-- Compose fixture DAG on a fresh clone: `data/hf_cache` does not exist (2026-11-25), so the
-  container has never downloaded e5; its runs relied on caches already on this machine. Check:
-  move `indexes/fixtures` and `data/fixtures_processed` aside, rerun the DAG test.
 - `deploy/terraform/aws`: hashicorp/aws `~> 6.28` (locked 6.74.0). From 6.28 the provider adds
   both public function-URL permissions itself (`lambda_function_url` docs), so none are declared.
   Check in L3: the live URL answers. S3 and ECR have no force_destroy, so `destroy` needs them empty.
-- `serve/static/index.html` + `app.js`: the page's JavaScript (search, "why" toggle, example
-  queries) never ran in a browser
-  (no Chrome on this machine). Check: `uv run psr serve`, open http://127.0.0.1:8000, search
-  "usb cable", open "why" on a result.
 - `Dockerfile.lambda` on AWS: only run under the local emulator (first call 13.9 s, then 6 ms;
   memory not measured). Check in L3: cold start, read-only filesystem, peak memory in the REPORT line.
 - `reports/demo.json` latency is this laptop's CPU (16 cores, 8 torch threads), not Lambda's.

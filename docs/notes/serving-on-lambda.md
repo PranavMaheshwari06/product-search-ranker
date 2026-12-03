@@ -62,7 +62,9 @@ was slow because the model loaded on first use; later calls were fast. `/health`
 ## Limits
 - Latency is this laptop's CPU, not Lambda's. Lambda cold start, peak memory and the read-only
   filesystem are unchecked on AWS.
-- The page's JavaScript (search, "why" toggle) never ran in a browser here.
+- The page's JavaScript (search, "why" toggle, example queries) ran in headless Chromium
+  (Playwright) on 2026-12-03 against the demo index, with no console or CSP errors; no other
+  browser was tried.
 - Nothing is applied on AWS yet (stage L3, needs the user's budget). No live URL exists.
 - Recall is for the retrieval stage on the full indexes. The demo index of `50,000` products
   would give different numbers.

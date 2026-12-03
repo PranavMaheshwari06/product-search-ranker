@@ -239,12 +239,15 @@ uv run psr --fixtures prepare
 uv run pytest -q
 ```
 
-Docker Compose (Airflow, MLflow, API; the DAG runs on the fixture). The services were built and
-the DAG was tested with `docker compose run`; a full `up` session has not been run yet:
+Docker Compose (Airflow, MLflow, API; the DAG runs on the fixture). On 2026-12-03 `up` ran from a
+fresh state (no fixture outputs, e5 downloaded inside the container) and the scheduler's
+`psr_daily` run finished with every task green:
 
 ```bash
 AIRFLOW_UID=$(id -u) docker compose -f deploy/compose.yaml up
 ```
+
+![psr_daily run in the Airflow UI, all seven tasks green](docs/img/l2_airflow_run.png)
 
 The API image is `deploy/docker/Dockerfile.api` (`docker compose -f deploy/compose.yaml build
 api`); it answers on http://127.0.0.1:8000. Tests and lint: `uv run ruff check .`,
@@ -293,11 +296,10 @@ terraform destroy      # when not in use
 - Hybrid trails dense in re-ranking; query understanding shows no measurable gain in es.
 - Train/serve skew in the demo API (above): API scores are not the evaluated `ltr`.
 - Latency is this laptop's CPU, not any deployed service.
-- Not yet run: the Compose `up` session and a Compose run from a fresh clone (e5 download), the
-  page's JavaScript in a browser, `terraform apply` and the live function URL (and `destroy`,
+- Not yet run: `terraform apply` and the live function URL (and `destroy`,
   which needs the S3 bucket and ECR repository emptied first), the Lambda image on AWS, the S3
-  publish path, the `ollama` LLM provider, and CI smoke steps for `train`, `eval --systems
-  bm25,ltr` and `judge` (CI evaluates bm25 only). The list is kept in [STATE.md](STATE.md) under UNVERIFIED.
+  publish path, the `ollama` LLM provider, and a CI smoke step for `judge` (it needs recorded
+  replay fixtures). The list is kept in [STATE.md](STATE.md) under UNVERIFIED.
 
 ## Data, licence and citation
 

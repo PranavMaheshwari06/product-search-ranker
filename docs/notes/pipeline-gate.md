@@ -43,6 +43,9 @@ size would be inside the margin and the gate would pass it.
 The DAG run itself is not in a report. In Compose, `airflow dags test psr_daily 2026-01-01` ran
 twice on the fixture (logs in `logs/p6_*`, git-ignored). The first run passed the gate as a first
 run. The second compared with the first run's published metrics. The import-error check was empty.
+On 2026-12-03 the stack ran with `up` from a fresh state (fixture outputs moved aside, no e5
+cache): the scheduler's run passed every task, the gate as a first run, and the MLflow server
+listed the training runs ([screenshot](../img/l2_airflow_run.png)).
 Unit tests cover pass, fail, first run, published-last order, stale metrics and an S3 target with a
 fake client.
 
@@ -54,6 +57,5 @@ fake client.
 - The margin is a chosen value, not derived from the intervals in the reports.
 - `train` overwrites the local model and the importance plot before the gate runs. Only the
   published copy is gated.
-- The Compose DAG has run on the fixture only. A run on real data, the `up` service mode and the
-  S3 path against a real bucket have not been run.
-- A fresh clone has not been tested for the embedding model download.
+- The Compose DAG has run on the fixture only. A run on real data and the S3 path against a real
+  bucket have not been run.
