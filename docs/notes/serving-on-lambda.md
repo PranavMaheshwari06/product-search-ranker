@@ -27,10 +27,10 @@ and is counted in `psr_zero_results_total`.
 The Lambda image (`Dockerfile.lambda`) holds the locked CPU dependencies, the e5 model, the model
 file and the demo index; the handler is Mangum around the FastAPI app. Terraform creates a
 function URL without authorization and without CORS (the page is served from the same URL),
-memory `3008` MB, a `30` s timeout, and reserved concurrency `2`, which limits how fast a public URL
+memory `3008` MB, a `60` s timeout, and reserved concurrency `2`, which limits how fast a public URL
 can spend but not the total. A kill switch caps the total: the budget's actual-spend notification
 (80%) and an hourly CloudWatch alarm on the function's run time (`max_compute_seconds_per_hour`,
-default `60` s) publish to SNS, and a small function sets the search function's reserved
+default `120` s) publish to SNS, and a small function sets the search function's reserved
 concurrency to `0`. Budget data arrives hours late; the alarm reacts within the hour. `terraform
 apply` restores the concurrency. A budget notification fires once per month, so after a restore
 in the same month only the hourly alarm can stop the function again. The AWS budget for the project is at most `5` EUR.

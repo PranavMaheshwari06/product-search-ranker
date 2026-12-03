@@ -120,7 +120,7 @@ resource "aws_lambda_function" "search" {
   package_type  = "Image"
   image_uri     = var.image_uri
   memory_size   = 3008
-  timeout       = 30
+  timeout       = 60
   # Caps what a public URL can be made to cost; -1 removes the cap (see the variable).
   reserved_concurrent_executions = var.reserved_concurrency
 

@@ -479,6 +479,15 @@ One line each: date, decision, reason.
   dependency). "usb cable" gave 10 results, "why" a 22-row table (20 features, bias, header),
   example "thick socks" 10 results; no console, page or CSP errors.
 
+- 2026-12-03: L3 prep, local Lambda check (2 CPUs, 3008 MB, read-only root, writable /tmp): cold
+  start 19.9 s, so the user raised the search function timeout 30 -> 60 s and the kill-switch
+  default 60 -> 120 s/h (about 5 cold starts an hour; 120 s x 720 h x 2.94 GB is about 254,000
+  GB-s, inside the 400,000 GB-s monthly free tier). Not done, by decision: recording Gemini replay
+  fixtures for a CI judge step. `tests/test_judge.py` already runs `judge.run` and `agreement`
+  end to end on the fixture with replay files in the base gate, and the real run (3,391 pairs, 0
+  missing) exercised the live reply format; real replies would only freeze one model's output.
+  The UNVERIFIED line for it is removed.
+
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
 when it is confirmed or fixed.
@@ -489,15 +498,12 @@ when it is confirmed or fixed.
 
 - `llm/client.py` ollama provider: never called (gemini ran for `psr qu` on 2026-11-24). Check:
   `PSR_LLM_PROVIDER=ollama uv run psr llm-ping` with a local Ollama.
-- CI has no judge smoke step: it needs recorded replay fixtures. Check: `uv run psr --fixtures
-  judge --provider gemini --record`, commit `tests/fixtures/replay/`, then add `psr --fixtures
-  judge` and `psr --fixtures agreement` to `ci.yml`.
 
 - `deploy/terraform/aws`: hashicorp/aws `~> 6.28` (locked 6.74.0). From 6.28 the provider adds
   both public function-URL permissions itself (`lambda_function_url` docs), so none are declared.
   Check in L3: the live URL answers. S3 and ECR have no force_destroy, so `destroy` needs them empty.
-- `Dockerfile.lambda` on AWS: only run under the local emulator (first call 13.9 s, then 6 ms;
-  memory not measured). Check in L3: cold start, read-only filesystem, peak memory in the REPORT line.
+- `Dockerfile.lambda` on AWS: only run under the local emulator (2026-12-03, 2 CPUs, read-only
+  filesystem: first call 19.9 s, then 3-25 ms; docker stats peak about 1.3 GiB, sampled 1/s). Check in L3: cold start, read-only filesystem, peak memory in the REPORT line.
 - `reports/demo.json` latency is this laptop's CPU (16 cores, 8 torch threads), not Lambda's.
   Check in L3: time `/search` on the function URL.
 - `pipeline/publish.py` S3 path: tested with a fake client only. Check in L3 with
