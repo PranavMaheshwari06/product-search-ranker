@@ -264,10 +264,56 @@ logged outputs. The UI redesign is NOT part of this session (it is L3b). Commit 
 Wave 5 with the base gate green, then push.
 ```
 
-## Chunk L3c: make the demo page explain itself (after L3b, before L4; its own session)
+## Chunk M: train the ranker on the candidates it serves (after L3b, before L3c; Opus, main session)
+Found 2026-12-14 while pulling mock data from the demo index. On the open demo search the ranker
+puts junk in its top 5 where keyword search does not: "parque de bolas" (ball pit) shows two books
+at #4 and #5; "thick socks" shows costume thigh-high stockings. Cause: train/serve skew.
+`bm25_rank`, `dense_rank`, `rrf_score` and `n_candidates` are computed within the candidate set
+(`rank/features.py` `assemble`). In training that set is the 16-40 products people judged per
+query, all plausible; at serving it is the fused top 100 of the catalogue, with ranks up to 100,
+`n_candidates` 100 and products unlike any training row. The model never learned to push those
+down. The official NDCG@10 (re-ranking judged candidates) is unaffected; the demo setting is.
+
+### Decisions (Decision log, dated, before M1)
+- **New model `ltr_open`, `ltr` kept unchanged** so every existing number stays comparable.
+- **Serving-matched candidates for train and val:** per query, the serving retrieval on the full
+  locale index (BM25 top 200 + dense top 200, RRF, top 100, as `serve/demo_index.py`), united with
+  the judged products. Features assembled over that set, so ranks and `n_candidates` look as they
+  do at serving. Retrieved products nobody judged get label I (gain 0): the standard "unjudged =
+  negative" assumption, wrong for some rows (false negatives); measured in M3, not hidden.
+- **Same features, same grid, same early stopping** (SPEC 5.4); no new dependency.
+- **Two evaluation settings, both reported, whichever way they go:**
+  (a) official: NDCG@10 on judged candidates, test split, `ltr_open` vs `ltr` paired;
+  (b) open retrieval, test queries: serving candidates from the full index; per system (BM25
+  order, `ltr`, `ltr_open`) the share of top-5 slots that are judged E, judged S/C, judged I and
+  unjudged, and top-1 judged Exact. Unjudged is reported as unknown, never as wrong.
+- **The demo switches to `ltr_open` only if** (b) improves and (a) does not drop beyond its CI.
+  **STOP** with the numbers; the user decides.
+
+### Tasks
+- [ ] **M1 Serving-matched candidate sets.** `retrieval/`, `rank/features.py` (a candidate mode,
+  not a copy), cached per split and per locale, resumable (query embeddings and per-field BM25
+  cached first, as today). Background job with `logs/m1_*.log`. Accept: for a fixture query the
+  candidate set equals `DemoIndex` candidates on the same products; no feature reads `label`;
+  the existing leakage and shuffled-label tests pass on the new tables.
+- [ ] **M2 Train `ltr_open`.** `rank/ltr.py` (a name and a table, not a new trainer), MLflow run,
+  `models/ltr_open.txt`, importance plot. Accept: grid on val only; test untouched.
+- [ ] **M3 Evaluate both settings.** `evaluate/` writes (a) to `reports/metrics.json` and (b) to a
+  new `open_retrieval` block, with CIs. Optional M3b, its own **STOP** for cost: the existing
+  Gemini judge labels a sample of unjudged top-5 rows for `ltr` and `ltr_open`, to size the
+  false-negative effect. Accept: hand-example test for the (b) shares; `test_docs` green.
+- [ ] **STOP:** user reads (a) and (b). If `ltr_open` is chosen: `build-demo` uses it (config
+  value), demo report rebuilt; else the demo keeps `ltr` and the gap becomes a Limits card.
+- Risks: compute (about 38k train/val/test queries over the full indexes: background, resumable;
+  query encoding on CPU is the slow part); false negatives teach the model to push down good
+  unjudged products (M3 (b) and M3b size it); (a) may drop slightly (reported as is).
+
+## Chunk L3c: make the demo page explain itself (after M, before L4; its own session)
 Why: the L3b page shows the method (ranks, scores, NDCG, a PCA cloud) before it shows that search
 got better. A reader in 10 seconds should get: what it does, one before/after, one result in plain
-words. The engineer detail stays, one scroll or one click lower. No model or retrieval change.
+words. The engineer detail stays, one scroll or one click lower. The model is whichever M chose.
+Before code: the user reviews the page mock (design artifact "Product search ranker: demo page
+L3c mock") and edits components there; L3c builds what the reviewed mock shows.
 
 ### Decisions (Decision log in `STATE.md`, dated, before T1)
 - **L3b is committed first as it stands** (verified deploy, digest in `terraform.tfvars`). L3c is a

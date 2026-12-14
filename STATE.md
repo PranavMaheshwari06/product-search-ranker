@@ -3,8 +3,8 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: L3c (make the demo page explain itself; plan in `tasks/plan.md`, last section), then L4.
-Before L3c code: the user reviews a page mock (design artifact) and edits components there.
+Next: M (train the ranker on the candidates it serves; plan in `tasks/plan.md`, "Chunk M"),
+then L3c (page; the user reviews the mock artifact first), then L4.
 L3b done 2026-12-14: redesigned page live (same function URL), `reports/aws_live_l3b.json`.
 L3 done 2026-12-14: measured values in `reports/aws_live.json`; AWS learning note
 `docs/notes/aws-deploy.md`. Terraform state is local, backed up in `~/psr-tfstate-backup/`.
@@ -90,6 +90,8 @@ Between chunks: new session, `/check`, then `/build`.
   (`PSR_METRICS=1` in Compose only); `verify_aws.py` passed, `reports/aws_live_l3b.json`;
   `terraform plan` no changes after apply; screenshots `docs/img/l3b_*.png`). The video is not
   recorded: it moves to L3c T9 (see Decision log).
+- [ ] M Ranker trained on serving candidates (`ltr_open`, `ltr` unchanged); both evaluation
+  settings reported. **STOP** after M3: user decides which model the demo serves.
 - [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule
   (plan: `tasks/plan.md`, last section). **STOP** after Checkpoint C and after T8's plan.
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
@@ -589,6 +591,16 @@ One line each: date, decision, reason.
   `reports/metrics.json` by code with a CI; no new run, no new dependency. `/search` gains the
   keyword-only top k and ESCI labels for the example chips. The L3b video is not recorded; the
   script is rewritten in L3c T9. Before L3c code, the user reviews a mock of the page.
+- 2026-12-14: Chunk M before L3c (user decision). Pulling mock data from the local demo index
+  showed the ranker putting unjudged junk in its open-search top 5 where keyword search did
+  not ("parque de bolas": two books at #4 and #5). Cause: train/serve skew in the rank and
+  `n_candidates` features, computed over judged candidates in training and over the fused top
+  100 at serving. Options weighed: re-rank judged products on the page (honest, no model
+  change), open search with picked examples (hides the problem), retrain on serving
+  candidates (chosen). New model `ltr_open`; `ltr` and its numbers stay. Plan: `tasks/plan.md`.
+  Plan approved by the user 2026-12-14; M runs in its own session (`/check`, then `/build`).
+  Page mock for L3c: design artifact "Product search ranker: demo page L3c mock"
+  (https://claude.ai/artifact/EpDeheeq9zyxdG5AFw7c7A); L3c reads it, with the user's edits, first.
 
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
