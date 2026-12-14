@@ -308,6 +308,42 @@ down. The official NDCG@10 (re-ranking judged candidates) is unaffected; the dem
   query encoding on CPU is the slow part); false negatives teach the model to push down good
   unjudged products (M3 (b) and M3b size it); (a) may drop slightly (reported as is).
 
+### Build breakdown (2026-12-14, `/build`; main session = Opus)
+Sizes measured: train 23,846 queries / val 2,674 / test 11,373; full indexes us 482,105, es
+167,761 products; 11 GiB RAM (about 4 free), 6 GiB GPU (about 4.4 free).
+
+- **M1a (main) One candidate function.** Move `_top`, `fuse` and `N_RETRIEVE`/`N_RERANK` from
+  `serve/demo_index.py` to `retrieval/hybrid.py` with `serving_rows(b, d, ids)` = fused top 100;
+  `DemoIndex` calls it (so `rank/` never imports `serve/`). Accept: `test_demo.py` unchanged and green.
+- **M1b (main) Open feature tables.** `rank/features.py` `build(split, fixtures, mode="open")`:
+  per locale, query vectors cached once (`qvec_<split>_<locale>.npy`, the one GPU step, seconds
+  to minutes), then per shard of 1,000 queries: full-index BM25 + dense -> `serving_rows`;
+  train/val add the judged products (union), test does not (it is what the demo would show);
+  per-field BM25 for those rows; product text from `products_<locale>.parquet`; `assemble`.
+  `label` is the judged label or empty for unjudged. Shards in `features_<split>_open/`, skipped
+  when present; fingerprint as today. Accept (tests, fixtures): a fixture query's open
+  candidates equal `DemoIndex` candidates when both see the same products; the label-independence
+  and shuffled-label tests run on the open table too; a killed build resumes.
+  Run: `nohup uv run psr features --open > logs/m1_features.log 2>&1 &` (about 1-2 h, CPU).
+- **M2 (main) Train `ltr_open`.** `rank/ltr.py`: `SYSTEM_FEATURES["ltr_open"] = FEATURES`,
+  `_table("ltr_open", train|val)` = open table with empty labels as I; same `GRID`/`BASE`, own
+  MLflow experiment, `models/ltr_open.txt`, `reports/ltr_open_importance.png`; `psr train --open`.
+  Test split untouched. Accept: grid picks on val; `test_train_*` style test on fixtures.
+- **M3.1 (main) Setting (a).** `psr eval --systems ltr_open` scores the existing judged
+  `features_test` table; `comparisons` gets `ltr_open vs ltr` (paired, CI).
+- **M3.2 (`impl`) Setting (b) function and test.** `evaluate/open_retrieval.py`
+  `slot_shares(ranked: DataFrame, k=5) -> per-query E, S/C, I, unjudged shares of top-k and
+  top-1 Exact`; summary with `stats.ci95`, paired `ltr_open - ltr`. Hand-example test (3 queries,
+  shares worked out on paper, one with fewer than 5 candidates). Fully specified in the prompt.
+- **M3.3 (main) Wire (b).** `psr eval --open`: on the test open table, rank by `bm25_all`, `ltr`,
+  `ltr_open`; write `open_retrieval` to `reports/metrics.json`. Results rows in `STATE.md`.
+- **STOP** with (a) and (b).
+
+Reviews (Sonnet): `ecc:python-reviewer` + `ecc:silent-failure-hunter` on every changed file;
+`ecc:rag-pipeline-reviewer` on M1 (candidates), `ecc:mle-reviewer` on M1-M3 (skew, leakage,
+unjudged-as-I, evaluation). `gatecheck` (Haiku) runs base gate, the leakage tests, `test_docs`.
+Commits: M1, M2, M3, each with `STATE.md` updated, then push.
+
 ## Chunk L3c: make the demo page explain itself (after M, before L4; its own session)
 Why: the L3b page shows the method (ranks, scores, NDCG, a PCA cloud) before it shows that search
 got better. A reader in 10 seconds should get: what it does, one before/after, one result in plain

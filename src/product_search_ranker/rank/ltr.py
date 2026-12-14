@@ -12,7 +12,7 @@ import pandas as pd
 from product_search_ranker import config
 from product_search_ranker.evaluate import metrics
 from product_search_ranker.llm import query_understanding as qu
-from product_search_ranker.rank.features import FEATURES, build
+from product_search_ranker.rank.features import FEATURES, build, build_open
 
 LABEL_ID = {"I": 0, "C": 1, "S": 2, "E": 3}
 GRID = [
@@ -31,7 +31,7 @@ BASE = {
 }
 ROUNDS, EARLY_STOP = 1000, 100
 QU_FEATURES = FEATURES + list(qu.FEATURES)
-SYSTEM_FEATURES = {"ltr": FEATURES, "ltr_qu": QU_FEATURES}
+SYSTEM_FEATURES = {"ltr": FEATURES, "ltr_qu": QU_FEATURES, "ltr_open": FEATURES}
 
 
 def _dataset(feat: pd.DataFrame, features=FEATURES) -> lgb.Dataset:
@@ -119,12 +119,15 @@ def _save(name: str, booster: lgb.Booster, params: dict, score: float, fixtures:
     return meta
 
 
-def train(fixtures: bool = False) -> dict:
-    """Run the grid on val, keep the best config's model, write models/ and the importance plot."""
+def train(fixtures: bool = False, name: str = "ltr") -> dict:
+    """Run the grid on val, keep the best config's model, write models/ and the importance plot.
+
+    `ltr` learns on the judged candidates; `ltr_open` on the candidates the demo serves (Chunk M).
+    """
     from product_search_ranker.evaluate.run import data_sha, git_sha
 
-    train_f, val_f = build("train", fixtures), build("val", fixtures)
-    mlflow = _mlflow("ltr")
+    train_f, val_f = _table(name, "train", fixtures), _table(name, "val", fixtures)
+    mlflow = _mlflow(name)
     best = None
     for params in GRID:
         with mlflow.start_run(run_name="grid"):
@@ -138,7 +141,7 @@ def train(fixtures: bool = False) -> dict:
         if best is None or score > best[0]:
             best = (score, params, booster)
     score, params, booster = best
-    return _save("ltr", booster, params, score, fixtures)
+    return _save(name, booster, params, score, fixtures)
 
 
 def train_qu(fixtures: bool = False) -> dict:
@@ -154,6 +157,12 @@ def train_qu(fixtures: bool = False) -> dict:
 
 
 def _table(name: str, split: str, fixtures: bool) -> pd.DataFrame:
+    if name == "ltr_open" and split != "test":
+        # Products nobody judged count as I (gain 0): the usual "unjudged = negative" assumption;
+        # its false negatives are sized in the open evaluation, not hidden.
+        feat = build_open(split, fixtures)
+        return feat.assign(label=feat.label.fillna("I"))
+    # Test is always the judged table: setting (a), the official NDCG@10, for every system.
     feat = build(split, fixtures)
     if name != "ltr_qu":
         return feat
@@ -166,7 +175,7 @@ def _table(name: str, split: str, fixtures: bool) -> pd.DataFrame:
 def _load(name: str, fixtures: bool) -> lgb.Booster:
     path = config.models_dir(fixtures) / f"{name}.txt"
     if not path.exists():
-        cmd = "psr train --qu" if name == "ltr_qu" else "psr train"
+        cmd = {"ltr_qu": "psr train --qu", "ltr_open": "psr train --open"}.get(name, "psr train")
         raise SystemExit(f"{path} is missing: run `{cmd}` first")
     saved = json.loads((path.parent / f"{name}_meta.json").read_text())
     if saved["features"] != SYSTEM_FEATURES[name]:

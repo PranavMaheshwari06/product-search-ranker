@@ -216,3 +216,79 @@ def labels_table(picked: pd.DataFrame, cache: dict[str, dict]) -> pd.DataFrame:
             "label_single": [single.get(k) for k in keys],
         }
     )
+
+
+def open_cache_path(fixtures: bool):
+    return config.llm_cache_dir(fixtures) / "judge_open.jsonl"
+
+
+def open_labels_path(fixtures: bool):
+    return config.eval_reports_dir(fixtures) / "judge_open_labels.parquet"
+
+
+def _open_key(rows: pd.DataFrame) -> str:
+    """Cache key of one query's batch: which products were asked about, not only the query."""
+    import hashlib
+
+    ids = "|".join(sorted(rows.product_id))
+    return f"open:{rows.query_id.iloc[0]}:{hashlib.sha256(ids.encode()).hexdigest()[:12]}"
+
+
+def run_open(fixtures: bool = False, provider=None, model=None, record=False) -> pd.DataFrame:
+    """Chunk M check: the LLM judge labels the unjudged products in the top 5 of bm25, ltr and
+    ltr_open on the open test table, for the same sampled queries as `run` (resumable; a batch
+    with missing labels is asked again on the next run)."""
+    from product_search_ranker.evaluate import open_retrieval
+
+    config.load_dotenv()
+    processed = config.processed_dir(fixtures)
+    test = pd.read_parquet(processed / "test.parquet", columns=COLUMNS)
+    query_ids = set(sample(test).query_id)
+    rows = open_retrieval.unjudged_top(open_retrieval.ranked_tables(fixtures), query_ids)
+    queries = test.drop_duplicates("query_id").set_index("query_id")["query"]
+    text = []
+    for loc in config.LOCALES:
+        t = pd.read_parquet(
+            processed / f"products_{loc}.parquet", columns=["product_id", *COLUMNS[5:]]
+        )
+        text.append(t[t.product_id.isin(rows.product_id)].assign(locale=loc))
+    picked = rows.merge(pd.concat(text), on=["locale", "product_id"], how="left")
+    picked.insert(1, "query", picked.query_id.map(queries))
+    picked["label"] = None
+    path = open_cache_path(fixtures)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    done = {}
+    if path.exists():
+        recs = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        done = {r["key"]: r for r in recs}  # a later line for a key replaces an earlier one
+    todo = sorted(picked.query_id.unique())
+    labels, failed = {}, 0
+    with path.open("a") as f:
+        for i, qid in enumerate(todo, 1):
+            batch = picked[picked.query_id == qid]
+            key = _open_key(batch)
+            rec = done.get(key)
+            if rec is None or rec["missing"]:
+                rec = judge_query(batch, provider, model, record)
+                if rec is None:
+                    failed += 1
+                    continue
+                rec.update(key=key, mode="open")
+                f.write(json.dumps(rec) + "\n")
+                f.flush()
+                print(f"judge open: {i}/{len(todo)} queries", flush=True)
+            labels.update({(qid, p): lab for p, lab in rec["labels"].items()})
+    picked["label_judge"] = [
+        labels.get((q, p)) for q, p in zip(picked.query_id, picked.product_id, strict=True)
+    ]
+    out = open_labels_path(fixtures)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    picked[["query_id", "locale", "product_id", "label_judge"]].to_parquet(out, index=False)
+    n_missing = int(picked.label_judge.isna().sum())
+    print(f"wrote {out} ({len(picked)} pairs, {n_missing} missing, {failed} queries failed)")
+    if n_missing:
+        raise SystemExit(
+            f"{n_missing} pairs have no judge label ({failed} queries got no reply): "
+            "rerun `psr judge --open` to ask again"
+        )
+    return picked

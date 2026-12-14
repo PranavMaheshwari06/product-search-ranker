@@ -12,7 +12,6 @@ import os
 import shutil
 import threading
 import time
-from collections import defaultdict
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -24,11 +23,9 @@ from product_search_ranker import config
 from product_search_ranker.evaluate import stats
 from product_search_ranker.rank import features, ltr
 from product_search_ranker.retrieval import bm25, dense
-from product_search_ranker.retrieval.hybrid import K_RRF
+from product_search_ranker.retrieval.hybrid import N_RERANK, N_RETRIEVE, fuse, serving_rows
 from product_search_ranker.text import tokenize
 
-N_RETRIEVE = 200  # per retriever
-N_RERANK = 100  # fused candidates scored by LTR
 K_RECALL = 100
 N_LATENCY = 500
 N_CLOUD = 900  # background points on the demo page
@@ -135,31 +132,6 @@ def _write_cloud(path: Path, products: dict[str, pd.DataFrame]) -> dict:
     return cloud
 
 
-def _top(scores: np.ndarray, ids: np.ndarray, n: int, positive_only: bool = False) -> np.ndarray:
-    """Rows of the n highest scores, ties broken by product_id (as in evaluation)."""
-    rows = np.flatnonzero(scores > 0) if positive_only else np.arange(len(scores))
-    if len(rows) > n:
-        kth = np.partition(scores[rows], len(rows) - n)[len(rows) - n]  # the n-th largest
-        rows = rows[scores[rows] >= kth]
-    return rows[np.lexsort((ids[rows], -scores[rows]))][:n]
-
-
-def fuse(b: np.ndarray, d: np.ndarray, ids: np.ndarray, n: int = N_RETRIEVE):
-    """-> (bm25 top n, dense top n, their RRF fusion), as index rows, best first.
-
-    BM25 keeps only products that match a query word: a zero score is no evidence, and filling
-    the list with zero-score ties would rank them by product_id alone.
-    """
-    b_top, d_top = _top(b, ids, n, positive_only=True), _top(d, ids, n)
-    rrf: dict[int, float] = defaultdict(float)
-    for top in (b_top, d_top):
-        for rank, row in enumerate(top.tolist(), 1):
-            rrf[row] += 1.0 / (K_RRF + rank)
-    rows = np.fromiter(rrf.keys(), dtype=np.int64, count=len(rrf))
-    s = np.fromiter(rrf.values(), dtype=np.float64, count=len(rrf))
-    return b_top, d_top, rows[np.lexsort((ids[rows], -s))]
-
-
 def _query_vectors(queries: list[str]) -> np.ndarray:
     with _ENCODE_LOCK:
         return dense.encode([f"query: {q}" for q in queries]).astype(np.float32)
@@ -211,7 +183,7 @@ class DemoIndex:
         b = self.bm25[locale]["all"].all_scores(query)
         qv = _query_vectors([query])[0]
         d = self.emb[locale] @ qv
-        rows = fuse(b, d, self.ids[locale])[2][:N_RERANK]
+        rows = serving_rows(b, d, self.ids[locale])
         df = self.products[locale].iloc[rows].reset_index(drop=True)
         df.insert(0, "query_id", 0)
         df.insert(1, "query", query)

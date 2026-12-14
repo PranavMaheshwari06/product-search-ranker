@@ -82,6 +82,7 @@ COMPARISONS = (
     ("ltr", "bm25"),
     ("ltr", "hybrid"),
     ("ltr_qu", "ltr"),
+    ("ltr_open", "ltr"),
 )
 
 

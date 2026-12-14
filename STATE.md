@@ -92,6 +92,11 @@ Between chunks: new session, `/check`, then `/build`.
   recorded: it moves to L3c T9 (see Decision log).
 - [ ] M Ranker trained on serving candidates (`ltr_open`, `ltr` unchanged); both evaluation
   settings reported. **STOP** after M3: user decides which model the demo serves.
+  - [x] M1 open feature tables, served rows only (2026-12-14: `psr features --open`; train
+    23,843 queries / 2,384,300 rows, val 2,674 / 267,400, test 11,373 / 1,137,300; 100 rows per
+    query; test candidates equal `DemoIndex` candidates on the fixture; gate 146 passed)
+  - [ ] M2 `psr train --open` (running), M3 `psr eval --systems ltr,ltr_open`, `psr judge --open`,
+    `psr eval-open`
 - [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule
   (plan: `tasks/plan.md`, last section). **STOP** after Checkpoint C and after T8's plan.
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
@@ -601,6 +606,28 @@ One line each: date, decision, reason.
   Plan approved by the user 2026-12-14; M runs in its own session (`/check`, then `/build`).
   Page mock for L3c: design artifact "Product search ranker: demo page L3c mock"
   (https://claude.ai/artifact/EpDeheeq9zyxdG5AFw7c7A); L3c reads it, with the user's edits, first.
+- 2026-12-14: Chunk M build plan approved by the user (`tasks/plan.md`, "Build breakdown"), with
+  the GPU step (query encoding) and the LLM check on unjudged top-5 rows (`psr judge --open`).
+  `fuse`/`_top` moved from `serve/demo_index.py` to `retrieval/hybrid.py` (`serving_rows`), so
+  training and the demo call the same candidate function.
+- 2026-12-14: Chunk M: open tables hold only the served rows, in every split (changed from the
+  plan's "served plus judged"). The reviewers (`ecc:rag-pipeline-reviewer`, `ecc:mle-reviewer`)
+  found that added judged rows sit below every served rank, push `n_candidates` above 100 and
+  are nearly all relevant, while served unjudged rows are I: the model could learn "the tail is
+  good", a pattern serving never shows. Served-only matches the demo exactly and keeps about
+  half the judged rows as labels (train 260,577 of 515,570; val 28,984 of 56,974). Queries with no word after tokenization are
+  skipped (3 in train; the demo shows nothing for them). Dense scores are one query at a time,
+  as in `DemoIndex`: a batched matmul rounded differently and flipped near-tied dense ranks.
+- 2026-12-14: Chunk M, known limits kept and reported, not fixed: (1) the demo serves a 50,000-
+  product sample whose BM25 indexes have their own IDF and length statistics, and whose pool is
+  half test-query products; `ltr_open` is trained on the full catalogue, so 5 of 20 features
+  (`bm25_*`) and the rank distributions still differ at serving; (2) setting (a) scores
+  `ltr_open` on judged candidates (16-40 per query), outside the ~100-row sets it learned on,
+  so a drop there is partly that shift; (3) unjudged = I in training biases `ltr_open` toward
+  products like those ESCI annotators were shown, so setting (b)'s exact and unjudged shares are
+  read side by side, and the LLM check (59% agreement with humans, kappa 0.41, lenient on I per
+  `reports/judge.json`) is a direction check, not a precision; (4) setting (b) p-values are
+  exploratory (3 pairs x 6 measures x 3 locale cuts, uncorrected).
 
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line

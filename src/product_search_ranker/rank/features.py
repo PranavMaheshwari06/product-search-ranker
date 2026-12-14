@@ -160,3 +160,141 @@ def build(split: str, fixtures: bool = False) -> pd.DataFrame:
     tmp.rename(path)
     print(f"wrote {path} ({len(out):,} rows)", flush=True)
     return out
+
+
+OPEN_SHARD = 1_000  # queries per resumable shard of an open table
+
+
+def open_path(split: str, fixtures: bool = False) -> Path:
+    return config.processed_dir(fixtures) / f"features_{split}_open.parquet"
+
+
+def _fresh(path: Path, fp: dict) -> bool:
+    """True if `path`'s cache folder holds `fp`; otherwise clear both and start over."""
+    cache, fp_path = path.with_suffix(""), path.with_suffix("") / "fingerprint.json"
+    if fp_path.exists() and json.loads(fp_path.read_text()) == fp:
+        return True
+    if path.exists() or cache.exists():
+        print(f"{path.name}: cache is stale, rebuilding", flush=True)
+    path.unlink(missing_ok=True)
+    shutil.rmtree(cache, ignore_errors=True)
+    cache.mkdir(parents=True)
+    fp_path.write_text(json.dumps(fp))
+    return False
+
+
+def _query_vectors(path: Path, queries: list[str]) -> np.ndarray:
+    """e5 query vectors as `DemoIndex` makes them, cached: the one step that uses the GPU."""
+    if not path.exists():
+        vectors = dense.encode([f"query: {q}" for q in queries]).astype(np.float32)
+        tmp = path.with_name(path.stem + ".tmp.npy")
+        np.save(tmp, vectors)
+        tmp.rename(path)
+    vectors = np.load(path)
+    if len(vectors) != len(queries):
+        raise SystemExit(f"{path}: {len(vectors)} vectors for {len(queries)} queries; delete it")
+    return vectors
+
+
+def _open_shard(qs: pd.DataFrame, qv, emb, ids, indexes):
+    """Candidate rows and their BM25 field and dense scores for the queries in `qs`."""
+    keys, scores = [], {name: [] for name in [*(f"bm25_{f}" for f in bm25.FIELDS), "dense_cos"]}
+    for qid, query, qv_row in qs[["query_id", "query", "qv_row"]].itertuples(index=False):
+        field_scores = {f: index.all_scores(query) for f, index in indexes.items()}
+        # One query at a time, as `DemoIndex`: a batched matmul rounds differently and flips
+        # near-tied dense ranks.
+        d = emb @ qv[qv_row]
+        if not np.isfinite(d).all():
+            raise SystemExit(f"query {qid}: non-finite dense scores")
+        rows = hybrid.serving_rows(field_scores["all"], d, ids)
+        keys.append(pd.DataFrame({"query_id": qid, "query": query, "product_id": ids[rows]}))
+        for f, s in field_scores.items():
+            scores[f"bm25_{f}"].append(s[rows])
+        scores["dense_cos"].append(d[rows])
+    return pd.concat(keys, ignore_index=True), {k: np.concatenate(v) for k, v in scores.items()}
+
+
+def build_open(split: str, fixtures: bool = False) -> pd.DataFrame:
+    """Feature table over the candidates the demo serves (Chunk M, `tasks/plan.md`).
+
+    Per query: the fused top N_RERANK of the full locale index (`hybrid.serving_rows`, as
+    `DemoIndex`), so ranks, RRF and `n_candidates` look as they do at serving. Only served rows,
+    in every split: judged products retrieval missed are left out, because added rows would sit
+    below every served rank, nearly all relevant, and teach the model a pattern serving never
+    shows. Queries with no word left after tokenization are skipped (the demo shows nothing).
+    `label` is the judged label, None for products nobody judged. Shards of OPEN_SHARD queries
+    are cached, so a killed build resumes.
+    """
+    import hashlib
+
+    from product_search_ranker.evaluate.run import data_sha
+
+    path = open_path(split, fixtures)
+    processed = config.processed_dir(fixtures)
+    judged = pd.read_parquet(processed / f"{split}.parquet", columns=[*KEY_COLUMNS, "label"])
+    queries = judged.drop_duplicates("query_id")[["query_id", "query", "locale"]]
+    queries = queries[
+        [bool(tokenize(q, loc)) for q, loc in zip(queries["query"], queries.locale, strict=True)]
+    ]
+    queries = queries.sort_values("query_id")
+    fp = {
+        "data_sha": data_sha(fixtures),
+        "queries_sha": hashlib.sha256(queries.to_csv(index=False).encode()).hexdigest(),
+        "features": FEATURES,
+        "model": dense.MODEL,
+        "retrieve": [hybrid.N_RETRIEVE, hybrid.N_RERANK],
+        "shard": OPEN_SHARD,
+    }
+    if _fresh(path, fp) and path.exists():
+        return pd.read_parquet(path)
+    cache = path.with_suffix("")
+    shards = []
+    for locale in config.LOCALES:
+        qs = queries[queries.locale == locale][["query_id", "query"]]
+        if qs.empty:
+            continue
+        qs = qs.assign(qv_row=np.arange(len(qs)))
+        names = [cache / f"{locale}_{i:04d}.parquet" for i in range(-(-len(qs) // OPEN_SHARD))]
+        shards += names
+        if all(n.exists() for n in names):
+            continue
+        qv = _query_vectors(cache / f"qvec_{locale}.npy", qs["query"].tolist())
+        d_index = dense.DenseIndex(locale, fixtures)
+        ids = np.asarray(d_index.ids)
+        indexes = {f: bm25.Bm25Index(locale, f, fixtures) for f in bm25.FIELDS}
+        if any(index.ids != d_index.ids for index in indexes.values()):
+            raise SystemExit(f"{locale}: BM25 and dense indexes list products in different orders")
+        emb = np.asarray(d_index.emb, dtype=np.float32)
+        products = pd.read_parquet(
+            processed / f"products_{locale}.parquet", columns=["product_id", *TEXT_COLUMNS]
+        ).set_index("product_id")
+        if not products.index.is_unique:
+            raise SystemExit(f"products_{locale}.parquet lists a product twice")
+        labels = judged[judged.locale == locale].set_index(["query_id", "product_id"]).label
+        for i, name in enumerate(names):
+            if name.exists():
+                continue
+            part = qs.iloc[i * OPEN_SHARD : (i + 1) * OPEN_SHARD]
+            df, scores = _open_shard(part, qv, emb, ids, indexes)
+            df.insert(2, "locale", locale)
+            df = df.join(products, on="product_id")
+            if df.title_raw_len.isna().any():
+                raise SystemExit(f"{locale}: indexed products missing from products_{locale}")
+            out = assemble(df, scores)
+            pairs = pd.MultiIndex.from_frame(df[["query_id", "product_id"]])
+            out.insert(3, "label", labels.reindex(pairs).to_numpy())
+            if out.label.isna().all():
+                raise SystemExit(f"{name.name}: no served row carries a judged label; keys differ?")
+            tmp = name.with_name(name.stem + ".tmp.parquet")
+            out.to_parquet(tmp, index=False)
+            tmp.rename(name)
+            print(f"{split} {locale}: shard {i + 1}/{len(names)} ({len(out):,} rows)", flush=True)
+        del emb, indexes, products
+    out = pd.concat([pd.read_parquet(n) for n in shards], ignore_index=True)
+    if set(out.query_id) != set(queries.query_id):
+        raise SystemExit(f"{path.name}: shards do not cover the split's queries; delete {cache}")
+    tmp = path.with_name(path.stem + ".tmp.parquet")
+    out.to_parquet(tmp, index=False)
+    tmp.rename(path)
+    print(f"wrote {path} ({len(out):,} rows)", flush=True)
+    return out

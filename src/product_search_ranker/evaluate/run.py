@@ -40,11 +40,13 @@ def score_system(name: str, df: pd.DataFrame, fixtures: bool, split: str = "test
         from product_search_ranker.retrieval import hybrid
 
         return hybrid.score(df, fixtures)
-    if name in ("ltr", "ltr_qu"):
+    if name in ("ltr", "ltr_qu", "ltr_open"):
         from product_search_ranker.rank import ltr
 
         return ltr.score(df, split, fixtures, name)
-    raise SystemExit(f"unknown system {name!r}; built so far: bm25, dense, hybrid, ltr, ltr_qu")
+    raise SystemExit(
+        f"unknown system {name!r}; built so far: bm25, dense, hybrid, ltr, ltr_qu, ltr_open"
+    )
 
 
 def _base(fixtures: bool, candidate: bool) -> Path:

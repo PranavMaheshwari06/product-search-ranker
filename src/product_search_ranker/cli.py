@@ -44,11 +44,25 @@ def _embed(args):
     print("DONE psr embed", flush=True)
 
 
+def _features(args):
+    from product_search_ranker.rank import features
+
+    fixtures = config.fixtures_mode(args.fixtures)
+    for split in args.splits.split(","):
+        (features.build_open if args.open else features.build)(split, fixtures)
+    print("DONE psr features", flush=True)
+
+
 def _train(args):
     from product_search_ranker.rank import ltr
 
     fixtures = config.fixtures_mode(args.fixtures)
-    ltr.train_qu(fixtures) if args.qu else ltr.train(fixtures)
+    if args.qu and args.open:
+        raise SystemExit("--qu and --open train different models: pick one")
+    if args.qu:
+        ltr.train_qu(fixtures)
+    else:
+        ltr.train(fixtures, "ltr_open" if args.open else "ltr")
     print("DONE psr train", flush=True)
 
 
@@ -58,6 +72,12 @@ def _eval(args):
     systems = [s for s in args.systems.split(",") if s]
     fixtures = config.fixtures_mode(args.fixtures)
     evaluate(systems, args.split, fixtures=fixtures, candidate=args.candidate)
+
+
+def _eval_open(args):
+    from product_search_ranker.evaluate.open_retrieval import evaluate
+
+    evaluate(config.fixtures_mode(args.fixtures))
 
 
 def _gate(args):
@@ -105,10 +125,11 @@ def _llm_ping(args):
 
 
 def _judge(args):
-    from product_search_ranker.judge.judge import run
+    from product_search_ranker.judge.judge import run, run_open
 
     fixtures = config.fixtures_mode(args.fixtures)
-    run(fixtures, provider=args.provider or config.llm_provider(fixtures), record=args.record)
+    provider = args.provider or config.llm_provider(fixtures)
+    (run_open if args.open else run)(fixtures, provider=provider, record=args.record)
 
 
 def _agreement(args):
@@ -159,8 +180,16 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("embed", help="e5 product embeddings, GPU if present (resumable)")
     s.set_defaults(func=_embed)
 
+    s = sub.add_parser("features", help="LTR feature tables per split (resumable)")
+    s.add_argument("--splits", default="train,val,test")
+    s.add_argument(
+        "--open", action="store_true", help="over the candidates the demo serves (ltr_open)"
+    )
+    s.set_defaults(func=_features)
+
     s = sub.add_parser("train", help="LTR features, grid on val, MLflow runs, models/ltr.txt")
     s.add_argument("--qu", action="store_true", help="ltr_qu: ltr's config plus the qu_* features")
+    s.add_argument("--open", action="store_true", help="ltr_open: trained on served candidates")
     s.set_defaults(func=_train)
 
     s = sub.add_parser("eval", help="score a split and merge the results into metrics.json")
@@ -170,6 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--candidate", action="store_true", help="write to <reports>/candidate/ for `psr gate`"
     )
     s.set_defaults(func=_eval)
+
+    s = sub.add_parser("eval-open", help="top-5 shares on the candidates the demo serves (test)")
+    s.set_defaults(func=_eval_open)
 
     target_help = "s3://bucket/prefix or local:<dir>; default PSR_PUBLISH_TARGET"
     target = os.environ.get("PSR_PUBLISH_TARGET")
@@ -205,6 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("judge", help="LLM-label the judged sample (resumable)")
     _add_llm_args(s)
+    s.add_argument("--open", action="store_true", help="unjudged top-5 rows of the open test table")
     s.set_defaults(func=_judge)
 
     s = sub.add_parser("agreement", help="judge vs human labels -> judge.json, confusion plot")
