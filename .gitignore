@@ -17,3 +17,5 @@ __pycache__/
 /reports/candidate/
 .build/
 *.tfplan
+# local design-tool config
+.impeccable/

@@ -3,11 +3,11 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: L3b (UI redesign, its own session; plan in `tasks/plan.md`, last section), then L4.
-L3 done 2026-12-14: live at the function URL in README "AWS"; measured values in
-`reports/aws_live.json`; AWS learning note `docs/notes/aws-deploy.md`. Terraform state is local,
-backed up in `~/psr-tfstate-backup/`. L3b first: build with `--provenance=false` (ECR lifecycle
-note in the Decision log), gate or drop public `/metrics`.
+Next: L3c (make the demo page explain itself; plan in `tasks/plan.md`, last section), then L4.
+Before L3c code: the user reviews a page mock (design artifact) and edits components there.
+L3b done 2026-12-14: redesigned page live (same function URL), `reports/aws_live_l3b.json`.
+L3 done 2026-12-14: measured values in `reports/aws_live.json`; AWS learning note
+`docs/notes/aws-deploy.md`. Terraform state is local, backed up in `~/psr-tfstate-backup/`.
 Stage C is complete (P7, P8 done 2026-12-01)
 
 ## Chunks (one cloud session per chunk; `/build` does the first unfinished one, then stops)
@@ -84,8 +84,14 @@ Between chunks: new session, `/check`, then `/build`.
   twice (5-minute alarm on real metrics at its then 60 s threshold; hourly alarm forced), 429 both
   times, restored; publish to S3 checked on a
   test prefix; final `terraform plan` no changes)
-- [ ] L3b UI redesign: the demo page from the design artifact, rebuilt image, new digest applied,
-  headers re-verified, screenshots, then the 2-minute video (plan: `tasks/plan.md`, last section)
+- [x] L3b UI redesign: the demo page from the design artifact, rebuilt image, new digest applied,
+  headers re-verified, screenshots (2026-12-14: `/search` returns keyword and meaning ranks and
+  the query's cloud position, `/cloud` serves 900 PCA points, public `/metrics` off
+  (`PSR_METRICS=1` in Compose only); `verify_aws.py` passed, `reports/aws_live_l3b.json`;
+  `terraform plan` no changes after apply; screenshots `docs/img/l3b_*.png`). The video is not
+  recorded: it moves to L3c T9 (see Decision log).
+- [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule
+  (plan: `tasks/plan.md`, last section). **STOP** after Checkpoint C and after T8's plan.
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
 
 ## Results so far
@@ -575,6 +581,14 @@ One line each: date, decision, reason.
   7 notes (new `docs/notes/aws-deploy.md`). `reports/aws_live.json` gets an `observations` block
   for values taken by hand (cold starts, kill-switch trips, publish, image, cost arithmetic),
   each with a `how` string, so README and notes cite only report values.
+- 2026-12-14: L3c added after L3b (user decision after a recruiter-eye review of the L3b page:
+  it shows the method before it shows that search got better). Approved with the recommended
+  options: the cloud moves out of the hero into "How it ranks" (`/cloud` stays); one example chip
+  where the ranker loses; the draft copy in `tasks/plan.md`. New page number: share of test
+  queries whose top result is Exact (`rr == 1` in `reports/runs/test/*.parquet`), written to
+  `reports/metrics.json` by code with a CI; no new run, no new dependency. `/search` gains the
+  keyword-only top k and ESCI labels for the example chips. The L3b video is not recorded; the
+  script is rewritten in L3c T9. Before L3c code, the user reviews a mock of the page.
 
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
@@ -600,8 +614,10 @@ when it is confirmed or fixed.
 - `deploy/terraform/aws` `destroy`: not run. S3 and ECR have no force_destroy, so it needs the
   bucket (all versions) and the repository emptied first. Check when the demo is retired.
 - L3 cold start: the 51495.0 ms first load on a freshly pushed image is one observation; the
-  cause (Lambda's lazy image loading) is a hypothesis. Check in L3b: time the first call after
-  the new image's apply.
+  cause (Lambda's lazy image loading) is a hypothesis. L3b did not settle it: a page request had
+  already started the container, so the 47.8 s first `/health` there is an index load in a
+  running function, not a start from nothing (`reports/aws_live_l3b.json`). Check in L3c T8:
+  make `/health` the very first request after the apply.
 
 ## Blockers
 Anything that stopped progress twice in a row, with what was tried.

@@ -1,6 +1,7 @@
 """Search API over the demo index (SPEC 12)."""
 
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -107,9 +108,10 @@ def search(q: Q, locale: Locale = "us", k: Annotated[int, Query(ge=1, le=100)] =
     q = q.strip()
     with SEARCH_SECONDS.time():
         results = index.search(q, locale, k)
+        xyz = index.query_xyz(q, locale)  # same cached candidates, no second encode
     if not results:
         ZERO_RESULTS.inc()
-    return {"query": q, "locale": locale, "k": k, "results": results}
+    return {"query": q, "locale": locale, "k": k, "query_xyz": xyz, "results": results}
 
 
 @app.get("/explain")
@@ -130,8 +132,25 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/cloud")
+def cloud():
+    """Background points for the page; read from disk, so it answers before the model loads (and
+    without importing the search stack)."""
+    REQUESTS.labels("cloud").inc()
+    path = config.indexes_dir(config.fixtures_mode()) / "demo" / "cloud.json"
+    if not path.exists():
+        raise HTTPException(404, "no cloud in the demo index")
+    # Fixed per image; letting browsers keep it saves a Lambda call per page view.
+    return FileResponse(
+        path, media_type="application/json", headers={"Cache-Control": "public, max-age=3600"}
+    )
+
+
 @app.get("/metrics")
 def metrics():
+    # Off on the public Lambda; the local Compose API sets PSR_METRICS=1.
+    if os.environ.get("PSR_METRICS") != "1":
+        raise HTTPException(404)
     return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
 

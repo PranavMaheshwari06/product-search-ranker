@@ -69,7 +69,7 @@ def test_search_returns_k_sorted_and_is_deterministic(demo):
 
 def test_candidate_features_match_the_training_list(demo):
     index = demo_index.DemoIndex(fixtures=True)
-    feat = index.candidates("usb cable", "us")
+    feat = index.candidates("usb cable", "us")[0]
     assert list(feat[features.FEATURES].columns) == features.FEATURES
     assert len(feat) <= demo_index.N_RERANK
     assert (feat.n_candidates == len(feat)).all()
@@ -114,7 +114,7 @@ def test_serving_features_equal_the_training_scorers(demo):
     """Same rows scored by the functions `features.build` uses give the same feature values."""
     index = demo_index.DemoIndex(fixtures=True)
     q, path = "usb cable", demo_index.demo_dir(True)
-    feat = index.candidates(q, "us")
+    feat = index.candidates(q, "us")[0]
     df = index.products["us"].loc[feat.product_id].reset_index(drop=True)
     df.insert(0, "query_id", 0)
     df.insert(1, "query", q)
@@ -136,3 +136,5 @@ def test_report_has_recall_and_latency(demo):
         assert row["n_queries"] > 0
     assert report["latency_ms"]["p50"] <= report["latency_ms"]["p95"]
     assert report["latency_ms"]["n_queries"] > 0
+    cloud = report["demo_index"]["cloud"]
+    assert 0.0 < cloud["variance_3d"] <= 1.0 and cloud["n_points"] > 0

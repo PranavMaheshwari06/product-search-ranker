@@ -121,7 +121,11 @@
    "es": 12647
   },
   "n_test_queries": 1195,
-  "built": "2026-12-01"
+  "built": "2026-12-01",
+  "cloud": {
+   "variance_3d": 0.1066,
+   "n_points": 900
+  }
  },
  "latency_ms": {
   "p50": 106.1,

@@ -47,6 +47,8 @@ services:
       dockerfile: deploy/docker/Dockerfile.api
     image: psr-api:local
     ports: ["127.0.0.1:8000:8000"]
+    environment:
+      PSR_METRICS: "1"  # local only; the public Lambda leaves /metrics off
 
 volumes:
   mlruns:

@@ -7,26 +7,117 @@
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<h1>product-search-ranker</h1>
-<p class="meta">Offline demo on a public dataset (ESCI): hybrid retrieval, then a learned ranker.
-It searches a 50,000-product sample of the catalogue, so many products are not in it, and its
-scores are not the evaluated system's (see the project README).</p>
-<p class="meta examples">Try:
-  <button type="button" data-q="thick socks" data-locale="us">thick socks</button>
-  <button type="button" data-q="wrist brace with copper" data-locale="us">wrist brace with copper</button>
-  <button type="button" data-q="sun flowers for planting" data-locale="us">sun flowers for planting</button>
-  <button type="button" data-q="sofa piel blanco" data-locale="es">sofa piel blanco (es)</button>
-  <button type="button" data-q="parque de bolas" data-locale="es">parque de bolas (es)</button>
-</p>
-<form id="form">
-  <label for="q">Query</label>
-  <input id="q" type="search" required maxlength="200" autofocus>
-  <label for="locale">Locale</label>
-  <select id="locale"><option value="us">us</option><option value="es">es</option></select>
-  <button type="submit">Search</button>
-</form>
-<p id="error" class="error" role="alert"></p>
-<ol id="results"></ol>
+<header class="bar" id="top">
+  <div class="wrap">
+    <span class="brand">product-search-ranker</span>
+    <nav class="nav" aria-label="Sections">
+      <a href="#found">Results</a>
+      <a href="#how">How it ranks</a>
+      <a href="#measured">Measured</a>
+      <a href="#limits">Limits</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <canvas id="cloud" role="img" aria-label="Rotating 3D view of product embeddings. Bright numbered points are the results of the current search."></canvas>
+  <div class="shade" aria-hidden="true"></div>
+  <div class="wrap content">
+    <div class="col">
+      <h1 class="rise">Find by <span class="mn">meaning</span>. Check the <span class="kw">words</span>. Then <span class="rk">rank</span>.</h1>
+      <p class="lede rise d1">Two-stage product search in English and Spanish, built and measured on Amazon’s public shopping queries dataset.</p>
+      <form class="search rise d2" id="form" role="search">
+        <input id="q" type="search" aria-label="Search products" placeholder="What are you looking for?" maxlength="200" required>
+        <button class="go" type="submit">Search</button>
+      </form>
+      <div class="row rise d3">
+        <div class="row" role="group" aria-label="Catalogue language">
+          <button type="button" class="seg" data-locale="us" aria-pressed="true">US</button>
+          <button type="button" class="seg" data-locale="es" aria-pressed="false">ES</button>
+        </div>
+        <button type="button" class="seg" id="spin">Pause motion</button>
+      </div>
+      <div class="row chips rise d3" role="group" aria-label="Example searches">
+        <button type="button" class="chip" data-q="thick socks" data-locale="us">thick socks</button>
+        <button type="button" class="chip" data-q="wrist brace with copper" data-locale="us">wrist brace with copper</button>
+        <button type="button" class="chip" data-q="sun flowers for planting" data-locale="us">sun flowers for planting</button>
+        <button type="button" class="chip" data-q="sofa piel blanco" data-locale="es">sofa piel blanco (ES)</button>
+        <button type="button" class="chip" data-q="parque de bolas" data-locale="es">parque de bolas (ES)</button>
+      </div>
+      <p class="note">In the background: 900 products from the demo index, their embeddings projected to 3D with PCA. The three components keep a 0.1066 share of the variance, so distances are rough. Numbered points are your results. Drag to turn.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap sec" id="found">
+  <h2 id="heading" tabindex="-1">Results</h2>
+  <p class="sr-only" id="announce" role="status"></p>
+  <p class="intro">Each row shows where keyword search and meaning search had the product among 100 candidates, and where the ranker put it.</p>
+
+  <div class="state" id="loading" hidden>
+    <h3>Starting up</h3>
+    <p class="meta">The first search after a quiet spell loads the model: 18.9 s in one measured start, 51.6 s right after a new image was deployed.</p>
+    <div class="skel"></div><div class="skel"></div><div class="skel"></div>
+  </div>
+  <div class="state" id="empty" hidden>
+    <h3>No results for this search</h3>
+    <p class="meta">The demo holds a 50,000-product sample of the catalogue, so many products are not in it. A search made only of stopwords or punctuation matches nothing.</p>
+    <button type="button" id="show-example">Show “thick socks”</button>
+  </div>
+  <div class="state" id="error" role="alert" hidden>
+    <h3>Search is unavailable</h3>
+    <p class="meta" id="error-text"></p>
+    <button type="button" id="retry">Try again</button>
+  </div>
+  <ol class="list" id="results"></ol>
+</section>
+
+<section class="wrap sec reveal" id="how">
+  <h2>How a search is ranked</h2>
+  <ol class="steps">
+    <li class="step"><h3>1. Retrieve twice</h3><p><span class="kw">BM25</span> matches the words. <span class="mn">multilingual-e5-small</span> matches the meaning. Each returns up to 200 products.</p></li>
+    <li class="step"><h3>2. Fuse</h3><p>Reciprocal rank fusion merges both lists and keeps the best 100.</p></li>
+    <li class="step"><h3>3. Re-rank</h3><p>A <span class="rk">LightGBM</span> model reorders those 100 using 20 signals about each query and product.</p></li>
+    <li class="step"><h3>4. Explain</h3><p>Every score splits into what each signal added or removed. Nothing is hidden behind one number.</p></li>
+  </ol>
+  <h3 class="sub">Exact matches found in the first 100</h3>
+  <div class="big"><span>Keywords only</span><span class="meter c-kw"><i data-share="0.5586"></i></span><span class="mono">0.5586</span></div>
+  <div class="big"><span>Meaning only</span><span class="meter c-mn"><i data-share="0.5904"></i></span><span class="mono">0.5904</span></div>
+  <div class="big"><span>Both, fused</span><span class="meter c-rk"><i data-share="0.641"></i></span><span class="mono">0.641</span></div>
+  <p class="note gap">Recall@100 on the full catalogue. The fused list draws on 200 from each side, which favours it.</p>
+</section>
+
+<section class="wrap sec reveal" id="measured">
+  <h2>Does the ranker actually help?</h2>
+  <p class="intro">NDCG@10 on 11,373 test queries against human labels. Higher is better. The line is the 95% confidence interval.</p>
+  <div class="plot">
+    <div class="big ci-row" data-lo="0.6909" data-hi="0.699" data-v="0.6949"><span>Keywords (BM25)</span><span class="line c-kw"><span class="ci"></span><span class="dot"></span></span><span class="mono">0.6949<span class="sr-only"> (95% confidence interval 0.6909 to 0.699)</span></span></div>
+    <div class="big ci-row" data-lo="0.7189" data-hi="0.7265" data-v="0.7227"><span>Fused, no ranker</span><span class="line c-mute"><span class="ci"></span><span class="dot"></span></span><span class="mono">0.7227<span class="sr-only"> (95% confidence interval 0.7189 to 0.7265)</span></span></div>
+    <div class="big ci-row" data-lo="0.7269" data-hi="0.7344" data-v="0.7307"><span>Meaning (e5)</span><span class="line c-mn"><span class="ci"></span><span class="dot"></span></span><span class="mono">0.7307<span class="sr-only"> (95% confidence interval 0.7269 to 0.7344)</span></span></div>
+    <div class="big ci-row" data-lo="0.7383" data-hi="0.7458" data-v="0.742"><span>Ranker (this demo)</span><span class="line c-rk"><span class="ci"></span><span class="dot"></span></span><span class="mono">0.742<span class="sr-only"> (95% confidence interval 0.7383 to 0.7458)</span></span></div>
+    <div class="big ci-row" data-lo="0.7423" data-hi="0.7497" data-v="0.746"><span>Ranker + LLM hints</span><span class="line c-fg"><span class="ci"></span><span class="dot"></span></span><span class="mono">0.746<span class="sr-only"> (95% confidence interval 0.7423 to 0.7497)</span></span></div>
+    <div class="big" aria-hidden="true"><span></span><span class="axis mono" id="axis"></span><span></span></div>
+  </div>
+  <p class="note gap">Fusing keywords with meaning did not improve the ordering: it scored below meaning alone. These are offline results on the full catalogue, not the scores of this demo. The LLM variant is not part of the demo.</p>
+</section>
+
+<section class="wrap sec reveal" id="limits">
+  <h2>Where it still struggles</h2>
+  <div class="limits">
+    <div class="limit"><strong>0.599</strong><h3>Queries with “without” or “not”</h3><p>The weakest group for the ranker (NDCG@10). LLM query understanding raises it to 0.6249.</p></div>
+    <div class="limit"><strong>0.4111</strong><h3>An LLM as the judge</h3><p>Its agreement with human labels (Cohen’s kappa, 3,391 pairs) is only moderate, so human labels stay the reference.</p></div>
+    <div class="limit"><strong>50,000</strong><h3>A sample catalogue</h3><p>The demo holds a slice of the products. The dataset has no photos or prices, so none are shown.</p></div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap row between">
+    <p>Data: Shopping Queries Dataset (ESCI), Apache-2.0. Reddy et al., 2022. arXiv:2206.06588. Offline evaluation on a public dataset.</p>
+    <a href="#top">Back to search</a>
+  </div>
+</footer>
 <script src="/static/app.js"></script>
 </body>
 </html>

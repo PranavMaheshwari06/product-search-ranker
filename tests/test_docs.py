@@ -1,4 +1,4 @@
-"""Every result number in README and docs is in reports/*.json, and no banned words (CLAUDE.md).
+"""Every result number in README, docs and the demo page is in reports/*.json; no banned words.
 
 Checked: decimals and integers of 1,000 or more, in prose, tables and number-only code spans
 (those may also be a named config value, CONFIG_VALUES). Not checked: code blocks and code spans
@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = [ROOT / "README.md"] + [
     p for p in sorted((ROOT / "docs").rglob("*.md")) if p.name not in ("SPEC.md", "CHECKS.md")
 ]
+# The demo page quotes report values too.
+DOCS.append(ROOT / "src" / "product_search_ranker" / "serve" / "static" / "index.html")
 # Settings the docs quote, not results: gate margin, bootstrap and permutation counts, demo size,
 # Lambda memory, the long-bullet threshold.
 CONFIG_VALUES = {0.005, 10_000, 50_000, 3008, 2000}

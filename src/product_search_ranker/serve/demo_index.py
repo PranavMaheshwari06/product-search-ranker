@@ -1,7 +1,8 @@
 """Demo index and the search path behind the API (SPEC 12).
 
 `psr build-demo` writes `indexes/demo/`: per locale the product table, the five BM25 field indexes
-and the e5 embeddings (sliced from the full dense index, so no new embedding job). It then writes
+and the e5 embeddings (sliced from the full dense index, so no new embedding job), plus a 3-D PCA
+of those embeddings for the page's background cloud (`cloud.json`, `projection.npz`). It then writes
 `demo.json`: recall@100 of the retrieval stage on the *full* locale indexes over every test query
 (SPEC 3 "full-index retrieval"), and `/search` latency on the demo index.
 """
@@ -30,6 +31,7 @@ N_RETRIEVE = 200  # per retriever
 N_RERANK = 100  # fused candidates scored by LTR
 K_RECALL = 100
 N_LATENCY = 500
+N_CLOUD = 900  # background points on the demo page
 SHOWN = ["product_title", "product_brand", "product_color"]
 # HF fast tokenizers are not safe to call from two threads at once (FastAPI sync endpoints).
 _ENCODE_LOCK = threading.Lock()
@@ -100,6 +102,7 @@ def build(n_products: int, fixtures: bool = False) -> Path:
         "n_test_queries": len(query_ids),
         "test_query_ids": query_ids,
     }
+    meta["cloud"] = _write_cloud(tmp, products)
     (tmp / "demo_meta.json").write_text(json.dumps(meta))
     old = out.with_name("demo.old")
     shutil.rmtree(old, ignore_errors=True)
@@ -109,6 +112,27 @@ def build(n_products: int, fixtures: bool = False) -> Path:
     shutil.rmtree(old, ignore_errors=True)
     print(f"wrote {out} ({sum(meta['n_products'].values()):,} products, {len(query_ids)} queries)")
     return out
+
+
+def _write_cloud(path: Path, products: dict[str, pd.DataFrame]) -> dict:
+    """PCA of all demo embeddings to 3-D; a seeded sample of N_CLOUD points goes to `cloud.json`,
+    the projection to `projection.npz` so /search can place the query and its results."""
+    from sklearn.decomposition import PCA
+
+    emb = np.concatenate([np.load(path / f"dense_{loc}" / "embeddings.npy") for loc in products])
+    pca = PCA(n_components=3, random_state=config.SEED).fit(emb)
+    xyz = pca.transform(emb)
+    scale = float(np.abs(xyz).max())  # points land in [-1, 1]
+    np.savez(path / "projection.npz", mean=pca.mean_, components=pca.components_, scale=scale)
+    rng = np.random.default_rng(config.SEED)
+    sample = rng.choice(len(emb), size=min(N_CLOUD, len(emb)), replace=False)
+    cloud = {
+        "variance_3d": round(float(pca.explained_variance_ratio_.sum()), 4),
+        "n_points": len(sample),
+    }
+    points = np.round(xyz[np.sort(sample)] / scale, 3).tolist()
+    (path / "cloud.json").write_text(json.dumps({**cloud, "points": points}))
+    return cloud
 
 
 def _top(scores: np.ndarray, ids: np.ndarray, n: int, positive_only: bool = False) -> np.ndarray:
@@ -152,6 +176,8 @@ class DemoIndex:
         path = path or demo_dir(fixtures)
         if not (path / "demo_meta.json").exists():
             raise SystemExit(f"{path} is missing: run `psr build-demo` first")
+        if not (path / "projection.npz").exists():
+            raise SystemExit(f"{path} predates the page's cloud: rerun `psr build-demo`")
         self.booster = ltr._load("ltr", fixtures)
         self.products, self.bm25, self.emb, self.ids = {}, {}, {}, {}
         for loc in config.LOCALES:
@@ -166,16 +192,25 @@ class DemoIndex:
             aligned = [d.ids, *(i.ids for i in self.bm25[loc].values())]
             if any(ids != p.product_id.tolist() for ids in aligned):
                 raise SystemExit(f"{path}: {loc} indexes are not aligned; rerun `psr build-demo`")
+        with np.load(path / "projection.npz") as proj:
+            self.proj = (proj["mean"], proj["components"].T / float(proj["scale"]))
         # /explain usually follows a /search for the same query: reuse its candidates.
         self.candidates = lru_cache(maxsize=128)(self._candidates)
 
-    def _candidates(self, query: str, locale: str) -> pd.DataFrame:
-        """Fused candidates with their FEATURES and LTR `score`, best first; none when no query
-        word survives tokenization (e.g. only stopwords or punctuation)."""
+    def _xyz(self, vectors: np.ndarray) -> list:
+        mean, components = self.proj
+        return np.round((vectors - mean) @ components, 3).tolist()
+
+    def _candidates(self, query: str, locale: str) -> tuple[pd.DataFrame, list | None]:
+        """Fused candidates with their FEATURES, LTR `score` and cloud `xyz`, best first, and the
+        query's cloud position; no candidates when no query word survives tokenization (e.g.
+        only stopwords or punctuation)."""
         if not tokenize(query, locale):
-            return pd.DataFrame(columns=["product_id", *features.FEATURES, "score", *SHOWN])
+            cols = ["product_id", *features.FEATURES, "score", "xyz", *SHOWN]
+            return pd.DataFrame(columns=cols), None
         b = self.bm25[locale]["all"].all_scores(query)
-        d = self.emb[locale] @ _query_vectors([query])[0]
+        qv = _query_vectors([query])[0]
+        d = self.emb[locale] @ qv
         rows = fuse(b, d, self.ids[locale])[2][:N_RERANK]
         df = self.products[locale].iloc[rows].reset_index(drop=True)
         df.insert(0, "query_id", 0)
@@ -187,10 +222,15 @@ class DemoIndex:
         feat = features.assemble(df, scores)
         feat["score"] = ltr.predict(self.booster, feat) if len(feat) else []
         feat = feat.join(df[SHOWN])
-        return feat.sort_values(["score", "product_id"], ascending=[False, True], ignore_index=True)
+        feat["xyz"] = self._xyz(self.emb[locale][rows])
+        feat = feat.sort_values(["score", "product_id"], ascending=[False, True], ignore_index=True)
+        return feat, self._xyz(qv[None])[0]
+
+    def query_xyz(self, query: str, locale: str = "us") -> list | None:
+        return self.candidates(query, locale)[1]
 
     def search(self, query: str, locale: str = "us", k: int = 10) -> list[dict]:
-        feat = self.candidates(query, locale).head(k)
+        feat = self.candidates(query, locale)[0].head(k)
         return [
             {
                 "rank": i + 1,
@@ -199,6 +239,10 @@ class DemoIndex:
                 "brand": _json_value(r.product_brand),
                 "color": _json_value(r.product_color),
                 "score": float(r.score),
+                # Ranks among the fused candidates; a product no query word matched has none.
+                "bm25_rank": int(r.bm25_rank) if r.bm25_all > 0 else None,
+                "dense_rank": int(r.dense_rank),
+                "xyz": r.xyz,
             }
             for i, r in enumerate(feat.itertuples(index=False))
         ]
@@ -206,7 +250,7 @@ class DemoIndex:
     def explain(self, query: str, locale: str, product_id: str) -> dict | None:
         """Per-feature contributions (LightGBM pred_contrib) to the product's score; None if the
         product is not among the query's candidates."""
-        feat = self.candidates(query, locale)
+        feat = self.candidates(query, locale)[0]
         hit = feat.index[feat.product_id == product_id]
         if not len(hit):
             return None
@@ -314,7 +358,7 @@ def report(fixtures: bool = False) -> Path:
         "retrieve_per_system": N_RETRIEVE,
         "rerank": N_RERANK,
         **recall(fixtures),
-        "demo_index": {k: meta[k] for k in ("n_products", "n_test_queries", "built")},
+        "demo_index": {k: meta[k] for k in ("n_products", "n_test_queries", "built", "cloud")},
         "latency_ms": latency(DemoIndex(fixtures), fixtures),
     }
     path = config.eval_reports_dir(fixtures) / "demo.json"

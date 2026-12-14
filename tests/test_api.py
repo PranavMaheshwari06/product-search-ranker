@@ -1,3 +1,4 @@
+import re
 import shutil
 
 import pytest
@@ -58,17 +59,45 @@ def test_metrics_count_searches(client):
     timed = _count("psr_search_seconds_count")
     client.get("/search", params={"q": "usb cable"})
     client.get("/search", params={"q": "usb", "k": 0})  # 422: rejected before the handler
-    text = client.get("/metrics").text
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("PSR_METRICS", "1")
+        text = client.get("/metrics").text
     for name in ("psr_search_seconds", "psr_zero_results_total", "psr_requests_total"):
         assert name in text
     assert _count("psr_requests_total", endpoint="search") == before + 1
     assert _count("psr_search_seconds_count") == timed + 1
 
 
+def test_metrics_are_off_unless_enabled(client, monkeypatch):
+    monkeypatch.delenv("PSR_METRICS", raising=False)
+    assert client.get("/metrics").status_code == 404
+
+
+def test_search_places_query_and_results_in_the_cloud(client):
+    body = client.get("/search", params={"q": "usb cable", "k": 5}).json()
+    assert len(body["query_xyz"]) == 3
+    for h in body["results"]:
+        assert len(h["xyz"]) == 3
+        assert 1 <= h["dense_rank"] <= 100
+        assert h["bm25_rank"] is None or 1 <= h["bm25_rank"] <= 100
+    assert any(h["bm25_rank"] for h in body["results"])  # "usb cable" matches words
+
+
+def test_cloud_is_served_without_loading_the_model(client, monkeypatch):
+    api.reset_index()
+    r = client.get("/cloud")
+    assert r.status_code == 200
+    cloud = r.json()
+    assert 0.0 < cloud["variance_3d"] <= 1.0
+    assert cloud["points"] and all(len(p) == 3 for p in cloud["points"])
+    assert api._index is None
+
+
 def test_query_without_words_is_a_counted_zero_result(client):
     zero = _count("psr_zero_results_total")
     r = client.get("/search", params={"q": "!!! ??"})
     assert r.status_code == 200 and r.json()["results"] == []
+    assert r.json()["query_xyz"] is None
     assert _count("psr_zero_results_total") == zero + 1
 
 
@@ -87,7 +116,7 @@ def test_health_and_page(client):
     page = client.get("/")
     assert page.status_code == 200
     assert "<form" in page.text
-    for path in ("/static/app.js", "/static/app.css"):
+    for path in ("/static/app.js", "/static/app.css", "/cloud"):
         assert client.get(path).status_code == 200
 
 
@@ -125,7 +154,9 @@ def test_security_headers_and_no_inline_code(client):
         assert "frame-ancestors 'none'" in h["content-security-policy"]
         assert h["x-content-type-options"] == "nosniff"
     page = client.get("/").text
-    assert "<script>" not in page and "<style>" not in page  # CSP allows no inline code
+    # CSP allows no inline code: no inline script or style, no style or event-handler attributes.
+    assert "<script>" not in page and "<style>" not in page
+    assert not re.search(r"\sstyle=|\son[a-z]+=", page)
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])

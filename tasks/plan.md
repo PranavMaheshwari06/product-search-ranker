@@ -263,3 +263,90 @@ wait for my OK before apply; never -auto-approve. Write docs/notes/aws-deploy.md
 logged outputs. The UI redesign is NOT part of this session (it is L3b). Commit once at the end of
 Wave 5 with the base gate green, then push.
 ```
+
+## Chunk L3c: make the demo page explain itself (after L3b, before L4; its own session)
+Why: the L3b page shows the method (ranks, scores, NDCG, a PCA cloud) before it shows that search
+got better. A reader in 10 seconds should get: what it does, one before/after, one result in plain
+words. The engineer detail stays, one scroll or one click lower. No model or retrieval change.
+
+### Decisions (Decision log in `STATE.md`, dated, before T1)
+- **L3b is committed first as it stands** (verified deploy, digest in `terraform.tfvars`). L3c is a
+  diff on top; rollback is the L3b digest. Nothing is undone. The L3b video is not recorded: the
+  script moves to L3c T9 and is rewritten for the new page.
+- **Headline number:** share of test queries whose top result is human-labelled Exact
+  (`rr == 1` in `reports/runs/test/*.parquet`, same judged-candidate setting as NDCG@10), per
+  system and locale, with a bootstrap CI and the ltr-vs-bm25 paired difference, written to
+  `reports/metrics.json` by code. The page cites that key only. No new run, no new dependency.
+- **Before/after:** `/search` also returns the keyword-only (BM25) top k on the demo index, so the
+  page shows "Keyword search" next to "This ranker" for the same query.
+- **Labels on screen only where people judged the pair:** for the example chips, `build-demo`
+  stores the ESCI labels of judged (query, product) pairs; every other result says "not labelled".
+- **Example chips are chosen by a written rule** (judged coverage in both top 5s, ranker ahead),
+  plus one chip where the ranker loses. The page says how the chips were chosen.
+- **Cloud leaves the hero** and moves into "How it ranks" step 1 ("what meaning search sees"),
+  without the variance figure in the caption (the number stays in `reports/demo.json`).
+  (Open question 1.)
+
+### Draft copy (numbers are placeholders filled from `reports/*.json`)
+- H1: "Shopping search that understands what you meant."
+- Sub: "Type what you want to buy, in English or Spanish. Keyword search matches your words; this
+  also matches the meaning, then a trained ranker picks the order. Tested on {n} Amazon searches
+  that people judged."
+- Proof line: "The top result is an exact match for {ltr}% of searches, up from {bm25}% with
+  keyword search alone."
+- Result row: "Keyword search had this at #13. The ranker moved it to #1." Score hidden.
+- Reasons: plain phrases ("Your words are in the title", "Close in meaning to your search");
+  title length, candidate count and other weak signals summed as "Other signals".
+
+### Tasks
+Phase A: close L3b
+- [ ] **A1 Commit L3b (main).** `STATE.md`: L3b done except the video (moved to L3c T9), Next: L3c;
+  base gate green; commit; push. Done when: `git status` clean, CI green.
+
+Phase B: what the page will say (backend; main session, coupled through the candidates cache)
+- [ ] **T1 Top-1 Exact share.** Files: `evaluate/` (metrics or report writer), its test,
+  `reports/metrics.json`. Accept: hand-example test; values equal `mean(rr == 1)` on the run files;
+  CI from the existing bootstrap; `test_docs` still green. Size S. (`impl` can build it.)
+- [ ] **T2 Example labels and chip rule.** Files: `serve/demo_index.py`, `tests/test_demo.py`,
+  `reports/demo.json` (the rule and per-chip coverage). Accept: `examples.json` in the demo index
+  holds labels for the chosen chips only; the rule is in code, not hand-picked; the losing chip is
+  marked. Size M.
+- [ ] **T3 `/search` adds `keyword_results` and `label`.** Files: `serve/demo_index.py`,
+  `serve/app.py`, `tests/test_api.py`. Accept: BM25 top k reuses the cached BM25 scores (no
+  second scoring); `label` is E/S/C/I or null; existing fields unchanged. Size S.
+- [ ] **Checkpoint B:** base gate green; local API returns both lists, with labels for one chip.
+
+Phase C: the page (`index.html`, `app.css`, `app.js` only; CSP own-files-only stays)
+- [ ] **T4 First screen.** H1, sub, search, chips, proof line; no cloud. Accept: on a 1280 px and a
+  390 px screenshot, the proof line and the search box are visible without scrolling.
+- [ ] **T5 Before/after results.** Two columns on desktop, a two-button switch on phone; label
+  badges with text, not colour only; plain row text; all values written with `textContent`.
+- [ ] **T6 Reasons in words.** Feature-to-phrase map for all 20 features; weak ones summed into
+  "Other signals"; "helped" / "hurt" in words next to each bar.
+- [ ] **T7 Measured and Limits.** Lead with the T1 sentence; NDCG plot inside
+  `<details>` "For engineers: NDCG@10 with 95% intervals"; Limits sentence first, number second;
+  cloud moved into "How it ranks".
+- [ ] **Checkpoint C:** headless Chromium screenshots (desktop, phone) to `docs/img/`; reviewers
+  `ecc:security-reviewer` (XSS in result rendering), `ecc:a11y-architect`; **STOP:** the user
+  does the 10-second test on the local page (says what it does from the first screen alone).
+
+Phase D: deploy and record
+- [ ] **T8 Deploy.** `psr build-demo` (adds `examples.json`), image with `--provenance=false`,
+  push, digest to `terraform.tfvars`, `terraform plan` (only the function image). **STOP** for the
+  apply. `deploy/verify_aws.py`; report beside the earlier ones.
+- [ ] **T9 Record.** Video script rewritten for the new page (numbers from `reports/*.json`);
+  README screenshot; `STATE.md` Next: L4; gate; commit; push. **STOP:** user reviews the live
+  page, then records the video.
+
+### Risks
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Few judged pairs in the demo's top 5s, so most badges say "not labelled" | High | T2 measures coverage per candidate chip and picks by it; if no chip qualifies, drop the badges and let the titles speak |
+| Chosen chips read as cherry-picking | Med | Written rule, one losing chip, and the page says the overall number is in "Measured" |
+| Top-1 Exact (judged candidates) confused with the demo's full-index results | Med | Proof line names its setting; the "these are offline results, not this demo" note stays |
+| New image changes cold start | Low | Same build path as L3b; verify script re-measures |
+
+### Open questions (answer before T1)
+1. Cloud: move into "How it ranks" (recommended) or delete it and the `/cloud` endpoint?
+2. Include one losing example chip (recommended: yes)?
+3. Draft copy above: approve, or change the tone?
