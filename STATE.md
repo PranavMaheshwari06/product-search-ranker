@@ -3,7 +3,8 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: M (train the ranker on the candidates it serves; plan in `tasks/plan.md`, "Chunk M"),
+Next: **STOP** in chunk M: the user decides `ltr` or `ltr_open` for the demo (numbers under
+"Chunk M results"); then the demo switch or Limits card, then L3c,
 then L3c (page; the user reviews the mock artifact first), then L4.
 L3b done 2026-12-14: redesigned page live (same function URL), `reports/aws_live_l3b.json`.
 L3 done 2026-12-14: measured values in `reports/aws_live.json`; AWS learning note
@@ -95,8 +96,14 @@ Between chunks: new session, `/check`, then `/build`.
   - [x] M1 open feature tables, served rows only (2026-12-14: `psr features --open`; train
     23,843 queries / 2,384,300 rows, val 2,674 / 267,400, test 11,373 / 1,137,300; 100 rows per
     query; test candidates equal `DemoIndex` candidates on the fixture; gate 146 passed)
-  - [ ] M2 `psr train --open` (running), M3 `psr eval --systems ltr,ltr_open`, `psr judge --open`,
-    `psr eval-open`
+  - [x] M2 `psr train --open` (2026-12-14: same 8-config grid on open val; chosen num_leaves 31,
+    learning_rate 0.1, min_data_in_leaf 50, val NDCG@10 0.5108 on the open val table, unjudged
+    as I, so not comparable with ltr's val score; `models/ltr_open.txt`,
+    `reports/ltr_open_importance.png`, MLflow experiment `ltr_open`)
+  - [x] M3 `psr eval --systems ltr,ltr_open`, `psr judge --open` (137 sampled test queries,
+    929 pairs, 0 missing), `psr eval-open` -> `reports/metrics.json` `open_retrieval`. Results
+    under "Results so far". Existing systems' numbers unchanged.
+  - [ ] **STOP (open):** user reads (a) and (b) and decides which model the demo serves.
 - [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule
   (plan: `tasks/plan.md`, last section). **STOP** after Checkpoint C and after T8's plan.
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
@@ -230,6 +237,36 @@ Data (from `reports/data_stats.json`, `psr prepare` on real data, 2026-11-03):
 | es | 8,049 | 218,774 |
 
 Both match SPEC 4.2 exactly. Per-split counts are in `docs/data_card.md`.
+
+Chunk M results (2026-12-14, `reports/metrics.json`, test split, 95% bootstrap CIs):
+
+(a) Official NDCG@10 on judged candidates, 11,373 queries: `ltr` 0.742 [0.7383, 0.7458],
+`ltr_open` 0.7373 [0.7335, 0.741]; `ltr_open - ltr` -0.0047 [-0.0064, -0.003] (us -0.0041,
+es -0.007). A small drop whose CI excludes 0; `ltr_open` is scored here outside the ~100-row
+candidate sets it learned on (Decision log).
+
+(b) Open retrieval, top 5 of the 100 candidates the demo would serve, human labels only, mean
+share of slots per query:
+
+| System | Exact | Sub/Comp | Irrelevant | Unjudged | Top-1 Exact | Top-1 unjudged |
+|---|---|---|---|---|---|---|
+| bm25 | 0.2683 | 0.1243 | 0.0312 | 0.5762 | 0.3634 | 0.4722 |
+| ltr | 0.3103 | 0.1041 | 0.0264 | 0.5591 | 0.4288 | 0.4454 |
+| ltr_open | 0.347 | 0.129 | 0.035 | 0.489 | 0.4668 | 0.3827 |
+
+`ltr_open - ltr`: Exact +0.0366 [0.0339, 0.0393], Top-1 Exact +0.038 [0.0316, 0.0445],
+Unjudged -0.07 [-0.0735, -0.0665], judged Irrelevant +0.0085 [0.0073, 0.0097]. Part of the
+Exact gain is fewer unjudged slots (the model learned to prefer products like judged ones).
+
+LLM check, 137 sampled test queries, unjudged top-5 slots labelled by the Gemini judge (a
+direction check: 59% pair agreement with humans, kappa 0.41, lenient on I): Exact `bm25` 0.381,
+`ltr` 0.4321, `ltr_open` 0.5182; Irrelevant 0.2905, 0.2964, 0.1912. `ltr_open - ltr`: Exact
++0.0861 [0.0569, 0.1182], Irrelevant -0.1051 [-0.1431, -0.0701], Top-1 Exact +0.0365
+[-0.0292, 0.1022] (CI includes 0).
+
+Against the plan's rule ("switch only if (b) improves and (a) does not drop beyond its CI"):
+(b) improves on both label sources; (a) drops by 0.0047 with a CI below 0, so the rule as
+written says keep `ltr`. The user decides at the STOP.
 
 ## Decision log
 One line each: date, decision, reason.
