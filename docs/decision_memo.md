@@ -48,7 +48,8 @@ dense in re-ranking. `ltr` is above both. There is no saved paired test of `ltr`
 
 Speed (`reports/demo.json`): the search function behind the demo API, on a demo index of 50,000
 products, took p50 106.1 ms and p95 141.7 ms on this laptop's CPU (16 cores, 8 torch threads, 500 queries). That is not a measurement of any
-deployed service; the AWS deployment has not been applied.
+deployed service; Lambda numbers from the live deployment are in the README AWS section
+(`reports/aws_live.json`).
 
 ## Can the LLM judge replace human labels?
 

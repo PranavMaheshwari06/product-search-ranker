@@ -73,7 +73,7 @@ def test_number_pattern():
 
 def test_every_doc_exists():
     assert {"README.md", "decision_memo.md", "data_card.md"} <= {p.name for p in DOCS}
-    assert len([p for p in DOCS if p.parent.name == "notes"]) == 6
+    assert len([p for p in DOCS if p.parent.name == "notes"]) == 7
 
 
 @pytest.mark.parametrize("path", DOCS, ids=lambda p: str(p.relative_to(ROOT)))

@@ -120,7 +120,7 @@ resource "aws_lambda_function" "search" {
   package_type  = "Image"
   image_uri     = var.image_uri
   memory_size   = 3008
-  timeout       = 60
+  timeout       = 120 # two calls on a fresh image took about 111 s (60 s timeout, then 51.5 s)
   # Caps what a public URL can be made to cost; -1 removes the cap (see the variable).
   reserved_concurrent_executions = var.reserved_concurrency
 
@@ -149,6 +149,8 @@ resource "aws_budgets_budget" "monthly" {
   limit_amount = tostring(var.budget_limit_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
+  # Budgets may check that it can publish to the topic when the notification is created.
+  depends_on = [aws_sns_topic_policy.kill_switch]
 
   notification {
     comparison_operator        = "GREATER_THAN"
@@ -169,8 +171,9 @@ resource "aws_budgets_budget" "monthly" {
 }
 
 # Kill switch. Reserved concurrency limits how fast the public URL can spend, not the total, and
-# budget data arrives hours late, so two triggers stop the function: the budget's actual-spend
-# notification and an hourly compute alarm. `terraform apply` restores the concurrency.
+# budget data arrives hours late, so three triggers stop the function: the budget's actual-spend
+# notification, a 5-minute and an hourly compute alarm (the errors and throttles alarms publish
+# to the same topic). `terraform apply` restores the concurrency.
 data "aws_caller_identity" "current" {}
 
 resource "aws_sns_topic" "kill_switch" {
@@ -210,6 +213,23 @@ resource "aws_cloudwatch_metric_alarm" "compute" {
   period              = 3600
   evaluation_periods  = 1
   threshold           = var.max_compute_seconds_per_hour * 1000 # Duration is in ms
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.kill_switch.arn]
+}
+
+# The hourly alarm bounds slow overuse; a flood at the 10-run account limit costs about 1.76 USD
+# an hour, so this one stops it within minutes.
+resource "aws_cloudwatch_metric_alarm" "compute_fast" {
+  alarm_name          = "${var.name}-compute-per-5min"
+  alarm_description   = "Search function flooded: stop it."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Duration"
+  dimensions          = { FunctionName = aws_lambda_function.search.function_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = var.max_compute_seconds_per_5min * 1000
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.kill_switch.arn]
@@ -277,4 +297,46 @@ resource "aws_sns_topic_subscription" "kill_switch" {
   topic_arn = aws_sns_topic.kill_switch.arn
   protocol  = "lambda"
   endpoint  = aws_lambda_function.kill_switch.arn
+}
+
+# Every trigger also reaches a person, so a kill that failed is not silent. AWS sends a
+# confirmation mail first; the subscription is pending until it is confirmed.
+resource "aws_sns_topic_subscription" "kill_switch_email" {
+  topic_arn = aws_sns_topic.kill_switch.arn
+  protocol  = "email"
+  endpoint  = var.budget_email
+}
+
+# SNS gives up after Lambda's two async retries, and an alarm that stays in ALARM does not
+# notify again, so a failed kill publishes once more: a fresh kill attempt plus an email.
+resource "aws_cloudwatch_metric_alarm" "kill_switch_errors" {
+  alarm_name          = "${var.name}-kill-switch-errors"
+  alarm_description   = "The kill switch failed: try again and tell the operator."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  dimensions          = { FunctionName = aws_lambda_function.kill_switch.function_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.kill_switch.arn]
+}
+
+# With a 10-run account quota nothing can be reserved for the kill switch, so a flood can
+# throttle it; throttles are not Errors, so they get their own alarm (the email reaches a person).
+resource "aws_cloudwatch_metric_alarm" "kill_switch_throttles" {
+  alarm_name          = "${var.name}-kill-switch-throttles"
+  alarm_description   = "The kill switch was throttled: check psr and stop it by hand."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Throttles"
+  dimensions          = { FunctionName = aws_lambda_function.kill_switch.function_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.kill_switch.arn]
 }

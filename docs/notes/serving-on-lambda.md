@@ -27,13 +27,14 @@ and is counted in `psr_zero_results_total`.
 The Lambda image (`Dockerfile.lambda`) holds the locked CPU dependencies, the e5 model, the model
 file and the demo index; the handler is Mangum around the FastAPI app. Terraform creates a
 function URL without authorization and without CORS (the page is served from the same URL),
-memory `3008` MB, a `60` s timeout, and reserved concurrency `2`, which limits how fast a public URL
-can spend but not the total. A kill switch caps the total: the budget's actual-spend notification
-(80%) and an hourly CloudWatch alarm on the function's run time (`max_compute_seconds_per_hour`,
-default `120` s) publish to SNS, and a small function sets the search function's reserved
-concurrency to `0`. Budget data arrives hours late; the alarm reacts within the hour. `terraform
+memory `3008` MB and a `120` s timeout. The account's concurrency quota is 10 runs (a new account),
+which rejects any reservation, so the function has none and the account limit caps how fast a
+public URL can spend. A kill switch caps the total: the budget's actual-spend notification (80%)
+and two CloudWatch alarms on the function's run time (more than `150` s in 5 minutes, more than
+`240` s in an hour) publish to SNS, and a small function sets the search function's reserved
+concurrency to `0`. Budget data arrives hours late; the 5-minute alarm reacts within minutes. `terraform
 apply` restores the concurrency. A budget notification fires once per month, so after a restore
-in the same month only the hourly alarm can stop the function again. The AWS budget for the project is at most `5` EUR.
+in the same month only the compute alarms (5-minute, hourly) can stop the function again. The AWS budget for the project is 10 EUR a month (`10` USD in AWS Budgets).
 The API loads the demo index and the e5 query model on the first request or `/health`, so a ready
 `/health` means the next search pays no model load. It sends a content security policy (only its
 own script and style files, only its own origin), `nosniff` and `no-referrer`, and has no
@@ -56,19 +57,21 @@ the comparison favours RRF. Fusion helps at retrieval, unlike at re-ranking, whe
 never reaches the re-ranker.
 `reports/demo.json` → `latency_ms`: p50 106.1, p95 141.7, mean 108.1 over 500 queries, k 10, CPU,
 16 cores, 8 torch threads, after one warm-up per locale.
-Cold start was seen only under the local Lambda emulator and is not in a report. The first call
-was slow because the model loaded on first use; later calls were fast. `/health` now does that load.
+Before the deploy, cold start was seen only under the local Lambda emulator: the first call was
+slow because the model loaded on first use, later calls were fast, and `/health` now does that
+load. Cold starts on AWS are in the README AWS table (`reports/aws_live.json`).
 
 ## Limits
-- Latency is this laptop's CPU, not Lambda's. Lambda cold start, peak memory and the read-only
-  filesystem are unchecked on AWS.
+- Lambda numbers (cold start, peak memory, latency, no read-only filesystem errors) come from one
+  deploy on 2026-12-14 and are in the README AWS section; the demo latency above is this laptop.
 - The page's JavaScript (search, "why" toggle, example queries) ran in headless Chromium
   (Playwright) on 2026-12-03 against the demo index, with no console or CSP errors; no other
   browser was tried.
-- Nothing is applied on AWS yet (stage L3, needs the user's budget). No live URL exists.
+- Deployed on AWS on 2026-12-14; how, and what it costs, is in [aws-deploy.md](aws-deploy.md).
 - Recall is for the retrieval stage on the full indexes. The demo index of `50,000` products
   would give different numbers.
 - A small demo corpus changes BM25 IDF and the ranks, so API results can differ from the
   evaluated `ltr` on the same query.
 - The e5 model is not pinned to a hub revision, and a failed index load is retried on every request.
-- The kill switch is tested with a fake client only; it has not fired on AWS.
+- The kill-switch handler's unit test uses a fake client; on AWS it tripped twice on 2026-12-14
+  (see [aws-deploy.md](aws-deploy.md) for what was and was not exercised).

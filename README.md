@@ -172,7 +172,7 @@ while each single list is cut at 100. Still, about a third of Exact products nev
 Latency of the search function behind `/search` (in process, no HTTP) on the demo index (us
 37,353 products, es 12,647), 500 queries, k 10, on this
 laptop's CPU (`device` cpu, 16 CPU cores, 8 torch threads): p50 106.1 ms, p95 141.7 ms, mean
-108.1 ms. This is not Lambda latency; the AWS deployment has not been applied.
+108.1 ms. This is not Lambda latency; for that see AWS below.
 
 Serving caveat: the API's scores are not the evaluated `ltr` system. At serve time BM25 IDF comes
 from the small demo corpus and the rank features are taken over 100 retrieved candidates, while
@@ -206,7 +206,7 @@ Design notes, each with problem, options, decision, evidence and limits:
 [metrics and statistics](docs/notes/metrics-and-statistics.md),
 [LTR features](docs/notes/ltr-features.md), [LLM judge](docs/notes/llm-judge.md),
 [pipeline and gate](docs/notes/pipeline-gate.md),
-[serving on Lambda](docs/notes/serving-on-lambda.md).
+[serving on Lambda](docs/notes/serving-on-lambda.md), [AWS deploy](docs/notes/aws-deploy.md).
 
 ## Reproduce
 
@@ -253,32 +253,63 @@ The API image is `deploy/docker/Dockerfile.api` (`docker compose -f deploy/compo
 api`); it answers on http://127.0.0.1:8000. Tests and lint: `uv run ruff check .`,
 `uv run ruff format --check .`, `uv run pytest -q`.
 
-## AWS (not applied yet)
+## AWS
 
-`deploy/terraform/aws/` (region `eu-central-1`) is written and passes `terraform validate`, but
-it has not been applied. There is no live URL and no Lambda latency measurement. It would
-create: an S3 bucket (versioned, public access blocked), an ECR repository, an IAM role for the
-function (logs and bucket read), a Lambda function from the container image (name `psr`), a
-function URL, a CloudWatch log group with short retention and a monthly AWS Budgets alert
-(limit and e-mail are variables). The budget is a small personal one, so the function has
-reserved concurrency `2`, which limits how fast a public URL can spend but not the total. A kill
-switch stops the function (reserved concurrency `0`) when the budget's actual spend passes 80% or
-the function runs longer than `max_compute_seconds_per_hour` (default `120` s) in an hour; budget
-data arrives hours late, the hourly alarm does not. `terraform apply` turns it back on. The URL
-sends no CORS headers (the page is served from it) and the API sets a content security policy.
-An account with the new-account quota of 10 concurrent runs rejects any reservation (see
-`deploy/terraform/aws/variables.tf`).
+Deployed on 2026-12-14 with `deploy/terraform/aws/` (region `eu-central-1`) and checked by
+`deploy/verify_aws.py`; every value below is in `reports/aws_live.json`. Live URL:
+<https://o6zgskfha3ahx25innvbnlgiiq0lsfck.lambda-url.eu-central-1.on.aws/>. How each step was run,
+what failed and what it costs: [AWS deploy note](docs/notes/aws-deploy.md).
 
-The Lambda image bakes in the model and demo index. The DAG's `publish` writes to S3, but the
-function does not read from it (`PSR_BUCKET` is set and unused), so a newly published model
-reaches the API only through a new image.
+What runs: a Lambda function `psr` from the container image (model and demo index baked in,
+3,008 MB, timeout 120 s), a public function URL without CORS, an S3 bucket (versioned, public
+access blocked) and an ECR repository, an AWS Budgets limit of 10 USD a month, and a kill switch.
+The account's applied concurrency quota is 10 runs; Lambda keeps part of the quota unreserved, so
+no reservation was set (none was attempted) and the account limit is the cap.
 
-Kill switch and clean-up:
+Measured on the live URL:
+
+| Check | Result |
+|---|---|
+| `/`, `/health`, three `/search` queries (one Spanish) | 200; `/docs` 404 |
+| Headers | CSP, nosniff, HSTS, no-referrer; no CORS header |
+| Warm `/search`, 10 sequential calls from the operator's laptop (network included) | median 122 ms, min 106 ms, max 130 ms (rounded) |
+| Function time per request (REPORT lines, 18 calls) | median 7.095 ms, max 456.75 ms |
+| Peak memory | 1,879 MB of 3,008 MB |
+| Cold start, same image, second cold start | Init 1434.85 ms, first `/health` Duration 17131.72 ms |
+| Cold start, first call on a freshly pushed image | 502 after a 60 s timeout, then 200 after 51495.0 ms |
+
+The first load on a freshly pushed image was about three times slower than the next cold start;
+this is one observation, and the cause (Lambda reading a new image's files lazily) is not proven.
+It is why the timeout is 120 s.
+
+Kill switch: an alarm on the function's run time publishes to SNS, and a small Lambda sets the
+function's reserved concurrency to `0`, after which the URL answers 429. Two alarms trigger it:
+more than 150 s of run time in 5 minutes (a flood) or more than 240 s in an hour (slow overuse).
+The budget's actual spend passing 80% does the same, but budget data arrives hours late. Tested
+twice: the 5-minute alarm on real metrics, when our own two cold-start calls (114845.6 ms of Duration in
+one 5-minute window, init time included) passed the threshold of 60 s then in force; and the hourly alarm forced with
+`set-alarm-state`. Both times concurrency went to `0` and the URL answered 429; the function came
+back through the retune apply and through `terraform apply`. Not exercised: the current
+thresholds on real metrics, the budget path, and the errors and throttles alarms. Budget alert
+delivery is not measured: AWS has no test alert.
+
+The DAG's `publish` writes to S3 (checked with the fixture model under a test prefix: 3 files, 2
+versions each), but the function does not read from it, so a newly published model reaches the
+API only through a new image.
+
+Stop, restore, tear down:
 
 ```bash
-aws lambda put-function-concurrency --function-name psr --reserved-concurrent-executions 0
-terraform destroy      # when not in use
+aws lambda put-function-concurrency --function-name psr --reserved-concurrent-executions 0  # stop
+aws cloudwatch describe-alarms --alarm-name-prefix psr-  # all OK before a restore, or a trip stays silent
+terraform -chdir=deploy/terraform/aws apply              # restore (shows a plan first)
+# tear down: empty the S3 bucket (all versions) and the ECR repository, then
+terraform -chdir=deploy/terraform/aws destroy
 ```
+
+The bill is in the AWS Billing console (monthly); the budget is `psr-monthly`, the alarms are
+`psr-compute-per-5min`, `psr-compute-per-hour`, `psr-kill-switch-errors` and
+`psr-kill-switch-throttles`, and alerts go to the address set in `terraform.tfvars`.
 
 ## Limitations
 
@@ -295,11 +326,11 @@ terraform destroy      # when not in use
 - LLM results depend on one model (`gemini-3.5-flash-lite`) on one date (2026-11-24).
 - Hybrid trails dense in re-ranking; query understanding shows no measurable gain in es.
 - Train/serve skew in the demo API (above): API scores are not the evaluated `ltr`.
-- Latency is this laptop's CPU, not any deployed service.
-- Not yet run: `terraform apply` and the live function URL (and `destroy`,
-  which needs the S3 bucket and ECR repository emptied first), the Lambda image on AWS, the S3
-  publish path, the `ollama` LLM provider, and a CI smoke step for `judge` (it needs recorded
-  replay fixtures). The list is kept in [STATE.md](STATE.md) under UNVERIFIED.
+- Latency in the recall section is this laptop's CPU; Lambda latency (AWS section) is from one
+  run, one client location and one day, sequential calls only. No load test was run.
+- Not yet run: `terraform destroy`, a budget alert crossing its threshold, the `ollama` LLM
+  provider, and a CI smoke step for `judge` (it needs recorded replay fixtures). The list is kept
+  in [STATE.md](STATE.md) under UNVERIFIED.
 
 ## Data, licence and citation
 

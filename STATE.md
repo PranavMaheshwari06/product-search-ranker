@@ -3,7 +3,11 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: L3, which starts with a **STOP**: the user sets the AWS budget. L2 done 2026-12-03.
+Next: L3b (UI redesign, its own session; plan in `tasks/plan.md`, last section), then L4.
+L3 done 2026-12-14: live at the function URL in README "AWS"; measured values in
+`reports/aws_live.json`; AWS learning note `docs/notes/aws-deploy.md`. Terraform state is local,
+backed up in `~/psr-tfstate-backup/`. L3b first: build with `--provenance=false` (ECR lifecycle
+note in the Decision log), gate or drop public `/metrics`.
 Stage C is complete (P7, P8 done 2026-12-01)
 
 ## Chunks (one cloud session per chunk; `/build` does the first unfinished one, then stops)
@@ -74,7 +78,14 @@ Between chunks: new session, `/check`, then `/build`.
   scheduler's `scheduled__2026-12-03` run took 4 min 9 s, all 7 tasks success, gate "first run";
   MLflow server answered `/health` 200 and listed the `ltr` runs; import errors none; screenshot
   `docs/img/l2_airflow_run.png`; page checked in headless Chromium, see Decision log)
-- [ ] L3 AWS: **STOP**, user sets the budget; `terraform apply`, publish, live URL, 2-min video
+- [x] L3 AWS: **STOP**, user sets the budget; `terraform apply`, publish, live URL, kill switch,
+  `reports/aws_live.json`, AWS learning note `docs/notes/aws-deploy.md` (2026-12-14: two-stage
+  apply, 25 resources; verify script 18/18 REPORT lines matched, no errors; kill switch tripped
+  twice (5-minute alarm on real metrics at its then 60 s threshold; hourly alarm forced), 429 both
+  times, restored; publish to S3 checked on a
+  test prefix; final `terraform plan` no changes)
+- [ ] L3b UI redesign: the demo page from the design artifact, rebuilt image, new digest applied,
+  headers re-verified, screenshots, then the 2-minute video (plan: `tasks/plan.md`, last section)
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
 
 ## Results so far
@@ -155,6 +166,13 @@ accuracy 0.7688 [0.7119, 0.8194], kappa 0.6677 [0.5785, 0.7392]. Usage: 695 call
 input and 93,918 output tokens, latency p50 5.996 s, p95 6.822 s; no cost (prices unset).
 Several of the 20 disagreement examples look like human-label errors (e.g. "1 1/4” npt": 1/4"
 fittings labelled E by humans, I by the judge); not counted, so not claimed as a number.
+
+AWS Lambda (`reports/aws_live.json`, 2026-12-14, eu-central-1, 3008 MB, timeout 120 s, no
+reserved concurrency under the account quota of 10): warm `/search` from the operator's laptop
+median 122 ms (106-130, 10 sequential calls, network included); function Duration median 7.095 ms,
+max 456.75 ms over 18 REPORT lines; peak memory 1,879 MB; 0 read-only filesystem errors. Cold
+start on a cached image: Init 1434.85 ms, first `/health` 17131.72 ms; on the freshly pushed
+image the first call hit the then 60 s timeout (502) and the next took 51495.0 ms.
 
 Retrieval stage and serving (`reports/demo.json`, `psr build-demo`, 2026-12-01, git sha 3e1d5f2):
 recall@100 of each candidate list on the full locale indexes (about 650k products), all 11,372
@@ -488,26 +506,102 @@ One line each: date, decision, reason.
   missing) exercised the live reply format; real replies would only freeze one model's output.
   The UNVERIFIED line for it is removed.
 
+- 2026-12-09: L3 budget STOP answered by the user: 10 EUR a month for the whole project, users
+  included. Supersedes the 2026-11-16 line (5 EUR total). AWS Budgets takes USD, so
+  `budget_limit_usd = 10`; the kill switch fires at 80% of actual spend (8 USD).
+- 2026-12-09: AWS account `Pranav06`, region `eu-central-1`, SSO profile `psr` (IAM Identity
+  Center); no access keys anywhere. The user runs `aws sso login --profile psr`. The alert address
+  lives only in `deploy/terraform/aws/terraform.tfvars` (git-ignored).
+- 2026-12-09: Terraform state stays local (`*.tfstate` git-ignored) and is copied outside the repo
+  after each apply. Ceiling: one machine, one operator; move to an S3 backend if that changes. The
+  demo stays public while the budget holds; destroy only if the kill switch trips repeatedly or
+  the user retires it.
+- 2026-12-09: Model split for L3 only (user decision, overrides `CLAUDE.md`): subagents that review
+  or write run as Opus where judgment matters, up to 3 in parallel per wave; `gatecheck` stays
+  Haiku. Main session owns every `aws`, `terraform` and `docker push` command. Plan in
+  `tasks/plan.md`.
+- 2026-12-14: The demo page design to build is the design artifact "Product search ranker: demo
+  page design" (dark theme, US/ES toggle, keywords/meaning/ranked ranks per result, reasons bars,
+  rotating 3D cloud of demo products, nav with Results, How it ranks, Measured, Limits). It is not
+  built: the committed page stays the plain one through L3. It becomes chunk L3b, after L3 and
+  before L4, because it changes the Lambda image (rebuild, push, new digest, apply). The video
+  moves from L3 to after L3b so it shows the final page. The 3D cloud is drawn on a 2D canvas with
+  no new dependency (projection with scikit-learn, already in SPEC 7); any other dependency needs
+  its own Decision log line. Every number on the page comes from `reports/*.json`.
+- 2026-12-14: L3 also writes `docs/notes/aws-deploy.md` (same Problem / Options considered /
+  Decision / Evidence / Limits format as the other notes), from the command outputs of the run
+  and from `reports/aws_live.json`, so the AWS steps are explained as they were done.
+- 2026-12-14: STOP 1 approved by the user: stage 1 apply (10 resources: S3 bucket + versioning,
+  lifecycle, public access block; ECR repo + lifecycle; budget `psr-monthly` 10 USD; SNS topic
+  `psr-kill-switch` + policy + email subscription). Security review items accepted: the search
+  role keeps S3 read (SPEC 12); `terraform apply` re-enables the function by design; anyone can
+  trip the switch (spend is what trips it). `terraform apply` is denied to the agent in this
+  session, so the user runs each apply of a plan file shown and approved first.
+- 2026-12-14: Lambda concurrency quota is 10 (applied; AWS default 1000). The user chose to ask
+  for an increase, but the Service Quotas API rejects any value at or below the default 1000, so
+  10 -> 1000 needs a console Support case. Fallback the user approved: `reserved_concurrency = -1`
+  for stage 2; the account limit of 10 is then the cap, with the 120 s/h alarm and kill switch.
+  Return to 2 if the increase lands. Log: `logs/l3_t02_quota_request.log`.
+- 2026-12-14: Stage 1 applied by the user (10 added, 0 destroyed); `describe-budget` 10.0 USD
+  monthly; bucket versioned, all four public blocks on; SNS email subscription confirmed; state
+  copied to `~/psr-tfstate-backup/`. Image pushed (3 min 29 s) as an OCI index (Docker Desktop
+  containerd store): `image_uri` pins the linux/amd64 manifest `sha256:164a63ea...`, since Lambda
+  does not run multi-arch indexes. The push made 3 manifests (index, image, attestation) and the
+  ECR lifecycle keeps 3 of any tag status: in L3b build with `--provenance=false` or the next push
+  can expire parts of the live image. Docker's `desktop.exe` credential helper failed from WSL;
+  the push used a temporary `DOCKER_CONFIG` in the session scratchpad, deleted after.
+- 2026-12-14: Stage 2 adversarial review (fresh-context Opus). Fixed: a 5-minute compute alarm
+  (`max_compute_seconds_per_5min = 60`) beside the hourly one, since a flood at the 10-run account
+  limit is about 1.76 USD an hour and the hourly alarm can take up to about 2 h (worst case with
+  the 5-minute alarm about 0.3 USD); a `Throttles` alarm on the kill switch, which shares the
+  10-run pool with `psr` and cannot reserve. Logged, not changed: `terraform apply` restores the
+  function, and an alarm still in ALARM does not notify again (runbook: alarms `OK` before a
+  restore); public `/metrics` exposes counters only (gate it in L3b, which rebuilds the image).
+  To measure in T4: `Init Duration` (Lambda's 10 s init limit), concurrency 0 under quota 10.
+- 2026-12-14: Stage 2 applied by the user (15 added, 0 destroyed; function created in 1 min 4 s).
+  First `/health`: 502 after 63.8 s (`Status: timeout`, Init Duration 3350.60 ms, Max Memory
+  Used 1128 MB); second: 200 in 51.6 s (Duration 51495.00 ms, 1876 MB). The first load (index,
+  e5 weights) took about 110 s of compute against 19.9 s locally; where the time went was not
+  profiled (Lambda's lazy image loading is the hypothesis). Those two calls
+  (Duration sum 114845.6 ms in one 5-minute window) tripped `psr-compute-per-5min`: ALARM at
+  12:02:31, kill switch set reserved concurrency 0, URL answered 429 in 0.15 s. So the chain
+  alarm -> SNS -> kill switch -> 429 is tested on real metrics, and concurrency 0 works under
+  quota 10 (`logs/l3_t45_natural_trip.log`). User chose to retune: timeout 60 -> 120 s, flood
+  alarm 60 -> 150 s per 5 min, hourly 120 -> 240 s per hour (507,600 GB-s a month if held just
+  under it, about 1.79 USD over the free tier; the 8 USD budget alert still guards).
+- 2026-12-14: Memory stays 3008 MB (T5.1): peak 1,879 MB is 62%; 2048 MB would leave about 8%
+  headroom and also cuts the CPU share that the cold-start load needs. `deploy/verify_aws.py`
+  first-call timeout 70 -> 125 s to stay above the function timeout. `tests/test_docs.py` expects
+  7 notes (new `docs/notes/aws-deploy.md`). `reports/aws_live.json` gets an `observations` block
+  for values taken by hand (cold starts, kill-switch trips, publish, image, cost arithmetic),
+  each with a `how` string, so README and notes cite only report values.
+
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
 when it is confirmed or fixed.
 
-- `deploy/terraform/aws` kill switch: tested with a fake client only. Check in L3: publish a test
-  message to the `psr-kill-switch` topic, the function URL answers 429, `terraform apply` restores
-  it. Also check that the budget notification reaches the topic (budgets console test).
+- `deploy/terraform/aws` budget notification: subscribers checked (e-mail + SNS topic at 80%
+  actual), delivery not measured (AWS has no test budget alert). Check: the first month a
+  threshold is crossed, the e-mail arrives and the kill-switch log shows a run.
+
+- `deploy/terraform/aws` alarms: the current thresholds (150 s per 5 min, 240 s per hour) have
+  not tripped on real metrics (the real trip was at the old 60 s), the hourly alarm only by
+  `set-alarm-state`; the errors and throttles alarms and alarm e-mail delivery are not exercised.
+  Check: watch the next real trip, or `set-alarm-state` each alarm and confirm the e-mail.
+- `pipeline/publish.py` real model to S3: only the fixture model went to the `l3-check/` test
+  prefix. Check: `psr train`, `psr eval --systems ltr --candidate`, then `psr publish --target
+  s3://<bucket>/models`.
+- Lambda concurrency quota raise to 1000: needs a console Support case (not filed). Until then the
+  account limit of 10 is the only concurrency cap.
 
 - `llm/client.py` ollama provider: never called (gemini ran for `psr qu` on 2026-11-24). Check:
   `PSR_LLM_PROVIDER=ollama uv run psr llm-ping` with a local Ollama.
 
-- `deploy/terraform/aws`: hashicorp/aws `~> 6.28` (locked 6.74.0). From 6.28 the provider adds
-  both public function-URL permissions itself (`lambda_function_url` docs), so none are declared.
-  Check in L3: the live URL answers. S3 and ECR have no force_destroy, so `destroy` needs them empty.
-- `Dockerfile.lambda` on AWS: only run under the local emulator (2026-12-03, 2 CPUs, read-only
-  filesystem: first call 19.9 s, then 3-25 ms; docker stats peak about 1.3 GiB, sampled 1/s). Check in L3: cold start, read-only filesystem, peak memory in the REPORT line.
-- `reports/demo.json` latency is this laptop's CPU (16 cores, 8 torch threads), not Lambda's.
-  Check in L3: time `/search` on the function URL.
-- `pipeline/publish.py` S3 path: tested with a fake client only. Check in L3 with
-  `psr publish --target s3://<bucket>/models --dry-run`, then without `--dry-run`.
+- `deploy/terraform/aws` `destroy`: not run. S3 and ECR have no force_destroy, so it needs the
+  bucket (all versions) and the repository emptied first. Check when the demo is retired.
+- L3 cold start: the 51495.0 ms first load on a freshly pushed image is one observation; the
+  cause (Lambda's lazy image loading) is a hypothesis. Check in L3b: time the first call after
+  the new image's apply.
 
 ## Blockers
 Anything that stopped progress twice in a row, with what was tried.

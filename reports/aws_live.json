@@ -1,0 +1,449 @@
+{
+  "date": "2026-12-14T11:17:34.905202+00:00",
+  "region": "eu-central-1",
+  "function_name": "psr",
+  "function_url_host": "o6zgskfha3ahx25innvbnlgiiq0lsfck.lambda-url.eu-central-1.on.aws",
+  "script": "deploy/verify_aws.py",
+  "git_sha": "d15eb3f-dirty",
+  "http": {
+    "checks": [
+      {
+        "method": "GET",
+        "path": "/",
+        "expected_status": 200,
+        "request_headers": {},
+        "status": 200,
+        "elapsed_ms": 142.9109749988129,
+        "request_id": "77d609b9-434b-4783-b8f9-493678625ba0",
+        "response_headers": {
+          "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+          "x-content-type-options": "nosniff",
+          "strict-transport-security": "max-age=31536000",
+          "referrer-policy": "no-referrer"
+        },
+        "access_control_allow_origin_absent": true
+      },
+      {
+        "method": "HEAD",
+        "path": "/",
+        "expected_status": 200,
+        "request_headers": {},
+        "status": 200,
+        "elapsed_ms": 135.23139499920944,
+        "request_id": "dba2e1a1-a741-493b-8610-afe5411f147d"
+      },
+      {
+        "method": "GET",
+        "path": "/health",
+        "expected_status": 200,
+        "request_headers": {},
+        "status": 200,
+        "elapsed_ms": 135.37487699977646,
+        "request_id": "c374bfff-c3fe-45a4-8415-41d2a28ffb16"
+      },
+      {
+        "method": "GET",
+        "path": "/search?q=usb+cable&locale=us&k=10",
+        "expected_status": 200,
+        "request_headers": {
+          "Origin": "https://example.com"
+        },
+        "status": 200,
+        "elapsed_ms": 596.1732100004156,
+        "request_id": "3a62b17b-6059-4a08-9bca-07552356c48d",
+        "response_headers": {
+          "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+          "x-content-type-options": "nosniff",
+          "strict-transport-security": "max-age=31536000",
+          "referrer-policy": "no-referrer"
+        },
+        "access_control_allow_origin_absent": true,
+        "n_results": 10
+      },
+      {
+        "method": "GET",
+        "path": "/search?q=thick+socks&locale=us&k=10",
+        "expected_status": 200,
+        "request_headers": {},
+        "status": 200,
+        "elapsed_ms": 522.8814740003145,
+        "request_id": "958c8dce-3ecf-4af2-855a-0eca51985401",
+        "n_results": 10
+      },
+      {
+        "method": "GET",
+        "path": "/search?q=cargador+usb&locale=es&k=10",
+        "expected_status": 200,
+        "request_headers": {},
+        "status": 200,
+        "elapsed_ms": 322.3676469988277,
+        "request_id": "a07eec4a-ff10-4527-9cdd-1a519444f34b",
+        "n_results": 10
+      },
+      {
+        "method": "GET",
+        "path": "/docs",
+        "expected_status": 404,
+        "request_headers": {},
+        "status": 404,
+        "elapsed_ms": 110.27163400103746,
+        "request_id": "26cab702-9c8d-47b7-adf6-278df5d2b766"
+      }
+    ],
+    "how": "one request per check, sequential, timeout 30 s, redirects not followed; time.perf_counter around the request plus full body read, on the client machine; includes the network path from the client to eu-central-1 and a new TCP+TLS connection per call (no keep-alive)"
+  },
+  "latency": {
+    "first_call": {
+      "path": "/health",
+      "status": 200,
+      "elapsed_ms": 158.1459310000355,
+      "request_id": "930893ba-933f-4de7-b7c1-efd524d7ac82",
+      "how": "first call of this run, timeout 125 s; cold or warm is read from its REPORT line (lambda_logs.first_call_report); time.perf_counter around the request plus full body read, on the client machine; includes the network path from the client to eu-central-1 and a new TCP+TLS connection per call (no keep-alive)"
+    },
+    "warm_search": {
+      "path": "/search?q=usb+cable&locale=us&k=10",
+      "statuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "errors": [],
+      "summary": {
+        "n": 10,
+        "min_ms": 106.28871999870171,
+        "median_ms": 121.97982799989404,
+        "max_ms": 129.53651499992702,
+        "values_ms": [
+          123.44929299979412,
+          122.10027199944307,
+          129.53651499992702,
+          118.49785400045221,
+          121.85938400034502,
+          114.58277699966857,
+          108.69313300099748,
+          129.47041299958073,
+          122.95116600034817,
+          106.28871999870171
+        ]
+      },
+      "how": "10 sequential GET calls after the http checks; only status-200 calls are in the summary, the rest are listed in errors; time.perf_counter around the request plus full body read, on the client machine; includes the network path from the client to eu-central-1 and a new TCP+TLS connection per call (no keep-alive)"
+    }
+  },
+  "lambda_logs": {
+    "how": "CloudWatch Logs filter_log_events on /aws/lambda/psr, all pages, from run start minus 60 s; records are only the REPORT lines whose RequestId equals an x-amzn-RequestId header this run received",
+    "wait": {
+      "request_ids": 18,
+      "matched": 18,
+      "waited_s": 11.949167923999994,
+      "how": "polled every 5 s until every request id was matched or --log-wait seconds passed"
+    },
+    "records": [
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "930893ba-933f-4de7-b7c1-efd524d7ac82",
+        "duration_ms": 8.39,
+        "billed_duration_ms": 9.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "77d609b9-434b-4783-b8f9-493678625ba0",
+        "duration_ms": 17.1,
+        "billed_duration_ms": 18.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "dba2e1a1-a741-493b-8610-afe5411f147d",
+        "duration_ms": 4.36,
+        "billed_duration_ms": 5.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "c374bfff-c3fe-45a4-8415-41d2a28ffb16",
+        "duration_ms": 3.73,
+        "billed_duration_ms": 4.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "3a62b17b-6059-4a08-9bca-07552356c48d",
+        "duration_ms": 456.75,
+        "billed_duration_ms": 457.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "958c8dce-3ecf-4af2-855a-0eca51985401",
+        "duration_ms": 401.89,
+        "billed_duration_ms": 402.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "a07eec4a-ff10-4527-9cdd-1a519444f34b",
+        "duration_ms": 192.78,
+        "billed_duration_ms": 193.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "26cab702-9c8d-47b7-adf6-278df5d2b766",
+        "duration_ms": 2.71,
+        "billed_duration_ms": 3.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "3fec1030-2b16-4ab9-a266-794dccde0822",
+        "duration_ms": 7.0,
+        "billed_duration_ms": 7.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "45b36d3f-be24-43c4-a22f-76b3107f07f5",
+        "duration_ms": 6.71,
+        "billed_duration_ms": 7.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "ca7513f9-a98d-480b-a2de-6114ec2fd132",
+        "duration_ms": 6.92,
+        "billed_duration_ms": 7.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "250f9b9e-56f8-408e-a7f0-db6f66232fc4",
+        "duration_ms": 7.51,
+        "billed_duration_ms": 8.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "619ad9ee-74fc-43ae-8613-e8c19b192340",
+        "duration_ms": 7.65,
+        "billed_duration_ms": 8.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "a3f0fb4b-e518-47a4-90c2-b3e3bdad1d0e",
+        "duration_ms": 7.05,
+        "billed_duration_ms": 8.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "62db6c10-eb4e-47cb-94d6-b223bf5adf1e",
+        "duration_ms": 6.91,
+        "billed_duration_ms": 7.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "41edef9a-641b-4692-8355-d2aebdc80da1",
+        "duration_ms": 7.14,
+        "billed_duration_ms": 8.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "f170045f-529d-4a77-b8e2-527fb8fa2301",
+        "duration_ms": 6.86,
+        "billed_duration_ms": 7.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      },
+      {
+        "error_type": null,
+        "status": null,
+        "init_duration_ms": null,
+        "request_id": "65794f70-5c75-4ec4-8fe3-6968e1aca9ee",
+        "duration_ms": 7.15,
+        "billed_duration_ms": 8.0,
+        "memory_size_mb": 3008,
+        "max_memory_used_mb": 1879
+      }
+    ],
+    "other_reports_in_window": 1,
+    "unparsed": [],
+    "summary": {
+      "count": 18,
+      "max_memory_used_mb": 1879,
+      "init_durations_ms": [],
+      "n_with_status": 0,
+      "duration_min_ms": 2.71,
+      "duration_median_ms": 7.095,
+      "duration_max_ms": 456.75
+    },
+    "summary_how": "init_durations_ms lists the matched REPORT lines with an Init Duration (cold starts)",
+    "first_call_report": {
+      "error_type": null,
+      "status": null,
+      "init_duration_ms": null,
+      "request_id": "930893ba-933f-4de7-b7c1-efd524d7ac82",
+      "duration_ms": 8.39,
+      "billed_duration_ms": 9.0,
+      "memory_size_mb": 3008,
+      "max_memory_used_mb": 1879
+    },
+    "read_only_fs": {
+      "count": 0,
+      "first_messages": [],
+      "how": "filterPattern ?\"Read-only file system\" ?\"Errno 30\", same window, any request"
+    },
+    "errors": []
+  },
+  "lambda_config": {
+    "MemorySize": 3008,
+    "Timeout": 120,
+    "PackageType": "Image",
+    "Architectures": [
+      "x86_64"
+    ],
+    "ReservedConcurrentExecutions": null,
+    "how": "lambda get_function_configuration and get_function_concurrency; ReservedConcurrentExecutions null means no reserved concurrency is set"
+  },
+  "observations": {
+    "how": "Taken by hand on 2026-12-14 during the L3 deploy, outside verify_aws.py; each entry names its command and log file (logs/ is git-ignored). Values are copied from REPORT lines, curl -w output or AWS CLI output, not rounded except where a field says so.",
+    "cold_start_fresh_image": {
+      "how": "First two /health calls after the function was created (curl --max-time 70) and their REPORT lines, logs/l3_t32_health.log and logs/l3_t32_cloudwatch.log. Call 1 hit the 60 s timeout then in force; call 2 ran in a new init.",
+      "call1_http_status": 502,
+      "call1_client_s": 63.8,
+      "call1_duration_ms": 60000.0,
+      "call1_billed_ms": 63351,
+      "call1_init_ms": 3350.6,
+      "call1_max_memory_mb": 1128,
+      "call1_status": "timeout",
+      "call2_http_status": 200,
+      "call2_client_s": 51.6,
+      "call2_duration_ms": 51495.0,
+      "call2_max_memory_mb": 1876,
+      "sum_duration_ms_in_5min_window": 114845.6
+    },
+    "cold_start_cached_image": {
+      "how": "First /health after the retune apply (new init), curl --max-time 125 and its REPORT line, logs/l3_t32_retune_verify.log. One observation.",
+      "http_status": 200,
+      "client_s": 18.9,
+      "duration_ms": 17131.72,
+      "billed_ms": 18567,
+      "init_ms": 1434.85,
+      "max_memory_mb": 1879
+    },
+    "kill_switch_natural_trip": {
+      "how": "Alarm history of psr-compute-per-5min (threshold then 60 s per 5 min), kill-switch log and curl, logs/l3_t45_natural_trip.log.",
+      "alarm_state_time": "2026-12-14T12:02:31+01:00",
+      "reserved_concurrency_after": 0,
+      "url_status_after": 429,
+      "url_client_s_after": 0.15
+    },
+    "kill_switch_forced_trip": {
+      "how": "aws cloudwatch set-alarm-state psr-compute-per-hour ALARM at 12:19:05, concurrency polled every 5 s, kill-switch log line at 12:19:12, logs/l3_t45_forced_trip.log. Restored by terraform apply, /health 200 after.",
+      "seconds_set_to_log_line": 7,
+      "reserved_concurrency_after": 0,
+      "health_status_after": 429,
+      "search_status_after": 429,
+      "health_status_after_restore": 200
+    },
+    "publish_s3": {
+      "how": "psr --fixtures publish --target s3://<bucket>/l3-check, dry run then two real runs; aws s3 ls and list-object-versions, logs/l3_t44_publish.log. Fixture model, a test prefix; not the models/ baseline.",
+      "files": 3,
+      "versions_per_key": 2,
+      "ltr_txt_bytes": 68182
+    },
+    "image": {
+      "how": "docker push (logs/l3_t22_push.log) and aws ecr describe-images (logs/l3_t22_verify.log).",
+      "push_s": 208.6,
+      "image_bytes_in_ecr": 1118261692,
+      "function_create_s": 64
+    },
+    "cost_arithmetic": {
+      "how": "Arithmetic, not a bill: GB-s = seconds x 3008/1024 GB; Lambda x86 eu-central-1 0.0000166667 USD per GB-s; free tier 400,000 GB-s a month; a month taken as 720 h. ECR storage: 1,118,261,692 bytes at 0.10 USD per GB-month (layers shared by the index are stored once).",
+      "flood_gb_s_per_hour_at_10_runs": 105750,
+      "flood_usd_per_hour_after_free_tier": 1.76,
+      "hourly_threshold_s": 240,
+      "hourly_threshold_month_gb_s": 507600,
+      "over_free_tier_gb_s": 107600,
+      "over_free_tier_usd": 1.79,
+      "flood_threshold_s_per_5min": 150,
+      "flood_gb_s_per_5min_at_10_runs": 8812.5,
+      "flood_usd_per_5min": 0.15,
+      "free_tier_gb_s": 400000,
+      "ecr_usd_per_month": 0.11
+    },
+    "budget": {
+      "how": "aws budgets describe-budget and describe-subscribers-for-notification, logs/l3_t13_verify.log, logs/l3_t46_budget.log, logs/l3_t31_spend_sns.log.",
+      "limit_usd": 10.0,
+      "actual_alert_percent": 80.0,
+      "forecast_alert_percent": 100.0,
+      "actual_spend_usd_at_deploy": 0.0,
+      "delivery": "not measured: AWS has no test budget alert"
+    },
+    "concurrency_quota": {
+      "how": "aws lambda get-account-settings, aws service-quotas get-service-quota, logs/l3_t02_*.log",
+      "applied": 10,
+      "aws_default": 1000
+    }
+  }
+}
