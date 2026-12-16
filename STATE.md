@@ -4,7 +4,7 @@ Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
 Next: **chunk R** (`tasks/chunks/R.md`; index of all chunk plans: `tasks/chunks/README.md`),
-all phases done; **R STOP open** (`tasks/review.md`, draft `tasks/chunks/F.md`). Order after it: chunk F (engineering fixes, written at the R STOP from R's findings; it
+all phases done; **R STOP open**: the user reads `tasks/review_explained.md` and answers `tasks/r_stop_decisions.md` (AWS steps A-D are there too); `tasks/chunks/F.md` is rewritten from the answers (findings `tasks/review.md`). Order after it: chunk F (engineering fixes, written at the R STOP from R's findings; it
 ends by re-running R2 for the before/after), then the M STOP (`ltr` or `ltr_open`, numbers under
 "Chunk M results"), then L3c (`tasks/chunks/L3c.md`, "Design rules", R2 and T-F1 findings as
 input), then L4.
@@ -597,7 +597,7 @@ One line each: date, decision, reason.
 - 2026-12-09: L3 budget STOP answered by the user: 10 EUR a month for the whole project, users
   included. Supersedes the 2026-11-16 line (5 EUR total). AWS Budgets takes USD, so
   `budget_limit_usd = 10`; the kill switch fires at 80% of actual spend (8 USD).
-- 2026-12-09: AWS account `Pranav06`, region `eu-central-1`, SSO profile `psr` (IAM Identity
+- 2026-12-09: AWS account `<account name>`, region `eu-central-1`, SSO profile `psr` (IAM Identity
   Center); no access keys anywhere. The user runs `aws sso login --profile psr`. The alert address
   lives only in `deploy/terraform/aws/terraform.tfvars` (git-ignored).
 - 2026-12-09: Terraform state stays local (`*.tfstate` git-ignored) and is copied outside the repo

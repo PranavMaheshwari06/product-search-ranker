@@ -12,7 +12,7 @@ to stop it. Clear every L3 line in UNVERIFIED with a measured value, or say it s
 - Budget: 10 EUR a month for the whole project, users included. Supersedes the 2026-11-16 line (5 EUR
   total). AWS Budgets takes USD, so `budget_limit_usd = 10`, slightly under 10 EUR at any rate above 1.0.
   The kill switch fires at 80% of actual spend (8 USD).
-- Account `Pranav06`, region `eu-central-1`, SSO profile `psr` (`AdministratorAccess` via IAM Identity
+- Account `<account name>`, region `eu-central-1`, SSO profile `psr` (`AdministratorAccess` via IAM Identity
   Center). No access keys anywhere. `export AWS_PROFILE=psr`; the user runs `aws sso login --profile psr`.
 - Alert address goes only in `deploy/terraform/aws/terraform.tfvars` (git-ignored). Never in a committed
   file, a log, or an outside service.
@@ -88,7 +88,7 @@ One workflow skill at a time in the main session; name it in one line when loade
   Accept: no `REPLACE` left (`grep -c REPLACE deploy/terraform/aws/terraform.tfvars` prints 0); the file
   is not tracked.
 - **Main: T0.2 identity.** User runs `! aws sso login --profile psr`. Accept: `aws sts get-caller-identity
-  --profile psr` shows account 481749174318 and an `AdministratorAccess` role. `aws lambda
+  --profile psr` shows account <account id> and an `AdministratorAccess` role. `aws lambda
   get-account-settings --profile psr` shows the concurrency quota; if it is 10, set
   `reserved_concurrency = -1` (the variable explains) and log it.
 - **Background: T2.1 image build**, started at once because it needs only local files:
