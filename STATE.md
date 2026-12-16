@@ -3,10 +3,11 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: **chunk R** (whole-pipeline review, `tasks/plan.md` "Chunk R"), from R1. The M STOP
-(`ltr` or `ltr_open`, numbers under "Chunk M results") waits for the R STOP; then fixes (chunk F,
-planned at the R STOP), then L3c (UI plan rewritten 2026-12-16: "Design rules" in `tasks/plan.md`
-"Chunk L3c", R2 and T-F1 findings as input; starting prompt at the end of that section), then L4.
+Next: **chunk R** (`tasks/chunks/R.md`; index of all chunk plans: `tasks/chunks/README.md`),
+from R1. Order after it: chunk F (engineering fixes, written at the R STOP from R's findings; it
+ends by re-running R2 for the before/after), then the M STOP (`ltr` or `ltr_open`, numbers under
+"Chunk M results"), then L3c (`tasks/chunks/L3c.md`, "Design rules", R2 and T-F1 findings as
+input), then L4.
 L3b done 2026-12-14: redesigned page live (same function URL), `reports/aws_live_l3b.json`.
 L3 done 2026-12-14: measured values in `reports/aws_live.json`; AWS learning note
 `docs/notes/aws-deploy.md`. Terraform state is local, backed up in `~/psr-tfstate-backup/`.
@@ -106,7 +107,7 @@ Between chunks: new session, `/check`, then `/build`.
     under "Results so far". Existing systems' numbers unchanged.
   - [ ] **STOP (open):** user reads (a) and (b) and decides which model the demo serves. Waits for
     the R STOP (user decision 2026-12-16).
-- [ ] R Whole-pipeline review before the UI work (plan: `tasks/plan.md` "Chunk R"). Measure and
+- [ ] R Whole-pipeline review before the UI work (plan: `tasks/chunks/R.md`). Measure and
   review only; fixes become chunk F. **STOP** at the end with `tasks/review.md`.
   - [ ] Phase 1 (main): R1 fair comparison with the published baseline; R2 visitor-eye audit of
     about 40 queries (bm25 / `ltr` / `ltr_open`, Gemini labels, cause per bad result); R3
@@ -118,7 +119,7 @@ Between chunks: new session, `/check`, then `/build`.
     Checkpoint B.
   - [ ] **STOP (R):** user picks fixes (chunk F), model work, the M answer, then L3c.
 - [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule,
-  page rewritten to the "Design rules" (plan: `tasks/plan.md`, last section; A1 done).
+  page rewritten to the "Design rules" (plan: `tasks/chunks/L3c.md`; A1 done).
   **STOP** after Checkpoint C and after T8's plan.
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
 
@@ -687,6 +688,12 @@ One line each: date, decision, reason.
   security, API, QA, reliability, docs, simplicity, SRE, frontend); it changes no served code,
   model or AWS resource. New report `reports/review.json`. L3c is on hold: the user is
   rewriting its UI plan in another session.
+- 2026-12-16: Plans split into `tasks/chunks/` (one file per chunk, index `README.md`; L3/L3b
+  in `done/`); `tasks/plan.md` is now a pointer, so older lines here that cite it still resolve.
+  Every chunk file carries its skills order, an end-of-session message and the next starting
+  prompt. `/build` reads the chunk file `STATE.md` names, skips STOPs deferred to a later chunk,
+  and stages files by name instead of `git add -A`. Order fixed by the user: R, then F
+  (engineering fixes, retrieval expected), then R2 re-run, then the M answer, then L3c.
 - 2026-12-16: L3c design rules (user): 20 design habits to avoid (cards, eyebrows, "·"
   separators, numbered steps, load and scroll animation, glows, punchy fragments, invented
   numbers, the words "quiet" and "real", and others), plus phone first, light and dark themes,
