@@ -159,20 +159,6 @@ at Checkpoint C.
   query text sent through `encodeURIComponent`; no keys, tokens or URLs of other services in the
   page (it only calls its own origin).
 
-**Skills and reviewers, in this order** (one workflow skill at a time, per `CLAUDE.md`):
-1. T1-T3 (backend): `agent-skills:incremental-implementation` with
-   `agent-skills:test-driven-development`; `impl` may build T1. Review: `ecc:python-reviewer`,
-   `ecc:silent-failure-hunter`, `ecc:fastapi-reviewer` (T3 changes `/search`).
-2. T4-T7 (page): `agent-skills:frontend-ui-engineering`.
-3. Checkpoint C (verify): `agent-skills:browser-testing-with-devtools`, using the Chrome DevTools
-   MCP tools in the session (no new repo dependency). Reviewers, in one parallel wave, Sonnet:
-   `ecc:security-reviewer` (XSS, CSP, secrets), `ecc:a11y-architect` (WCAG 2.2 AA),
-   `ecc:typescript-reviewer` (on `app.js`: async races, aborts, error paths),
-   `agent-skills:web-performance-auditor` (CLS, INP, TBT, long tasks). Main fixes what they
-   confirm; `gatecheck` runs the gates.
-4. Before each commit: `agent-skills:code-review-and-quality`, then
-   `agent-skills:git-workflow-and-versioning` for the commit.
-5. T8 (deploy): `agent-skills:shipping-and-launch`.
 - [ ] **T4 First screen.** Theme variables (light and dark), type scale, header not pinned; H1,
   sub, search, catalogue switch, example searches, proof sentence; no cloud. Accept: on a 1280 px
   and a 390 px screenshot, in both themes, the proof sentence and the search box are visible
@@ -229,6 +215,38 @@ Phase D: deploy and record
 - [ ] **T9 Record.** Video script rewritten for the new page (numbers from `reports/*.json`);
   README screenshot; `STATE.md` Next: L4; gate; commit; push. **STOP:** user reviews the live
   page, then records the video.
+
+### Skills and reviewers, in this order (one workflow skill at a time, per `CLAUDE.md`)
+1. T1-T3 (backend): `agent-skills:incremental-implementation` with
+   `agent-skills:test-driven-development`; `impl` may build T1. Review: `ecc:python-reviewer`,
+   `ecc:silent-failure-hunter`, `ecc:fastapi-reviewer` (T3 changes `/search`).
+2. T4-T7 (page): `agent-skills:frontend-ui-engineering`.
+3. Checkpoint C (verify): `agent-skills:browser-testing-with-devtools`, using the Chrome DevTools
+   MCP tools in the session (no new repo dependency). Reviewers, in one parallel wave, Sonnet:
+   `ecc:security-reviewer` (XSS, CSP, secrets), `ecc:a11y-architect` (WCAG 2.2 AA),
+   `ecc:typescript-reviewer` (on `app.js`: async races, aborts, error paths),
+   `agent-skills:web-performance-auditor` (CLS, INP, TBT, long tasks). Main fixes what they
+   confirm; `gatecheck` runs the gates.
+4. Before each commit: `agent-skills:code-review-and-quality`, then
+   `agent-skills:git-workflow-and-versioning` for the commit.
+5. T8 (deploy): `agent-skills:shipping-and-launch`. Stage files by name, never `git add -A`.
+
+### Gates
+Base gate (`docs/CHECKS.md`) at Checkpoints B and C through `gatecheck`, including
+`test_page_design_rules` and `test_security_headers_and_no_inline_code`; `tests/test_docs.py`;
+`gatecheck` number match on the page against `reports/*.json`; the 8 Checkpoint C items. T8 only:
+`terraform fmt -check`/`validate`, `terraform plan` shows only the function image, **STOP** before
+apply, never `-auto-approve`; `deploy/verify_aws.py` passes. Never read `.env` or print a key.
+
+### End-of-session message (print this, filled in)
+- Done: tasks checked, with commits (sha + message).
+- Numbers: every new value (top-1 Exact share, chip coverage, Lighthouse, CLS, TBT) and the
+  `reports/*.json` key or check it comes from.
+- Checkpoint C: the 8 items, pass or fail with the fix, one line each.
+- Design: the 20-item self-review and the design decisions with their reasons.
+- Caveats: what was not run or not verified (also in `STATE.md` UNVERIFIED), and why.
+- Decisions for the user: the open STOP (10-second test, terraform apply, or live review).
+- Next: the T8 resume prompt if Phase D moved to a new session, else the L4 starting prompt.
 
 ### Risks
 | Risk | Impact | Mitigation |
