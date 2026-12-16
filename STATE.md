@@ -3,9 +3,9 @@
 Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
-Next: **STOP** in chunk M: the user decides `ltr` or `ltr_open` for the demo (numbers under
-"Chunk M results"); then the demo switch or Limits card, then L3c,
-then L3c (page; the user reviews the mock artifact first), then L4.
+Next: **chunk R** (whole-pipeline review, `tasks/plan.md` "Chunk R"), from R1. The M STOP
+(`ltr` or `ltr_open`, numbers under "Chunk M results") waits for the R STOP; then fixes (chunk F,
+planned at the R STOP), then L3c (the user is rewriting its UI plan; do not start it), then L4.
 L3b done 2026-12-14: redesigned page live (same function URL), `reports/aws_live_l3b.json`.
 L3 done 2026-12-14: measured values in `reports/aws_live.json`; AWS learning note
 `docs/notes/aws-deploy.md`. Terraform state is local, backed up in `~/psr-tfstate-backup/`.
@@ -103,9 +103,22 @@ Between chunks: new session, `/check`, then `/build`.
   - [x] M3 `psr eval --systems ltr,ltr_open`, `psr judge --open` (137 sampled test queries,
     929 pairs, 0 missing), `psr eval-open` -> `reports/metrics.json` `open_retrieval`. Results
     under "Results so far". Existing systems' numbers unchanged.
-  - [ ] **STOP (open):** user reads (a) and (b) and decides which model the demo serves.
-- [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule
-  (plan: `tasks/plan.md`, last section). **STOP** after Checkpoint C and after T8's plan.
+  - [ ] **STOP (open):** user reads (a) and (b) and decides which model the demo serves. Waits for
+    the R STOP (user decision 2026-12-16).
+- [ ] R Whole-pipeline review before the UI work (plan: `tasks/plan.md` "Chunk R"). Measure and
+  review only; fixes become chunk F. **STOP** at the end with `tasks/review.md`.
+  - [ ] Phase 1 (main): R1 fair comparison with the published baseline; R2 visitor-eye audit of
+    about 40 queries (bm25 / `ltr` / `ltr_open`, Gemini labels, cause per bad result); R3
+    train/serve skew and full-catalogue serving cost. Checkpoint A: gates, commit, push.
+  - [ ] Phase 2 (Sonnet reviewers, read-only, waves of 3): T-ML, T-RAG, T-SEC1; T-SEC2 (history
+    secrets/PII, pip-audit), T-API, T-QA; T-REL, T-DOC, T-SIMP.
+  - [ ] Phase 3 (main): T-OPS1 live API probe and local concurrency, T-OPS2 cold start, T-OPS3
+    drift/cost/runbook, T-F1 frontend audit (findings only, to the L3c UI plan), T-CI.
+    Checkpoint B.
+  - [ ] **STOP (R):** user picks fixes (chunk F), model work, the M answer, then L3c.
+- [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule,
+  page rewritten to the "Design rules" (plan: `tasks/plan.md`, last section; A1 done).
+  **STOP** after Checkpoint C and after T8's plan.
 - [ ] L4 Final README numbers; user reviews the repo before it goes public
 
 ## Results so far
@@ -665,6 +678,14 @@ One line each: date, decision, reason.
   read side by side, and the LLM check (59% agreement with humans, kappa 0.41, lenient on I per
   `reports/judge.json`) is a direction check, not a precision; (4) setting (b) p-values are
   exploratory (3 pairs x 6 measures x 3 locale cuts, uncorrected).
+- 2026-12-16: Chunk R before the M STOP and L3c (user decision). A review of every stage found
+  three open questions the repo cannot answer yet: how our 0.742 NDCG@10 compares with the
+  dataset's published baseline (0.83, fine-tuned cross-encoders; not yet checked for cutoff,
+  gains, locales), the retrieval ceiling (recall@100 0.641), and how far the 50,000-product demo
+  is from the measured system. R measures and reviews per engineering team (ML, retrieval,
+  security, API, QA, reliability, docs, simplicity, SRE, frontend); it changes no served code,
+  model or AWS resource. New report `reports/review.json`. L3c is on hold: the user is
+  rewriting its UI plan in another session.
 
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
