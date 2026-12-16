@@ -2585,5 +2585,226 @@
         }
       }
     }
+  },
+  "live": {
+    "updated": "2026-12-16",
+    "git_sha": "d26d7ecc435b4b22fe08e1ffb489b8fd7a9e7153-dirty",
+    "probes_target": "function URL (aws_live.json function_url_host)",
+    "headers_checked": [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "strict-transport-security"
+    ],
+    "n_probes": 20,
+    "n_probes_failed": 0,
+    "probes": [
+      {
+        "case": "empty q",
+        "method": "GET",
+        "expected": 422,
+        "status": 422,
+        "ms": 1819.8,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "blank q",
+        "method": "GET",
+        "expected": 422,
+        "status": 422,
+        "ms": 114.0,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "1000-character q",
+        "method": "GET",
+        "expected": 422,
+        "status": 422,
+        "ms": 110.2,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "200-character q",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 110105.7,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "accents, es",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 790.4,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "emoji and a word",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 265.3,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "emoji only (no results)",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 115.6,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "stopwords only, es (no results)",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 111.0,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "k=0",
+        "method": "GET",
+        "expected": 422,
+        "status": 422,
+        "ms": 106.3,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "k=100",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 194.5,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "k=101",
+        "method": "GET",
+        "expected": 422,
+        "status": 422,
+        "ms": 115.4,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "unknown locale",
+        "method": "GET",
+        "expected": 422,
+        "status": 422,
+        "ms": 103.9,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "POST /search",
+        "method": "POST",
+        "expected": 405,
+        "status": 405,
+        "ms": 108.0,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "/docs",
+        "method": "GET",
+        "expected": 404,
+        "status": 404,
+        "ms": 108.7,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "/openapi.json",
+        "method": "GET",
+        "expected": 404,
+        "status": 404,
+        "ms": 107.9,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "/metrics",
+        "method": "GET",
+        "expected": 404,
+        "status": 404,
+        "ms": 102.4,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "unknown path",
+        "method": "GET",
+        "expected": 404,
+        "status": 404,
+        "ms": 107.4,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "explain, unknown product",
+        "method": "GET",
+        "expected": 404,
+        "status": 404,
+        "ms": 110.1,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "/health",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 113.1,
+        "missing_headers": [],
+        "ok": true
+      },
+      {
+        "case": "page",
+        "method": "GET",
+        "expected": 200,
+        "status": 200,
+        "ms": 119.9,
+        "missing_headers": [],
+        "ok": true
+      }
+    ],
+    "not_probed": "429 (needs throttling or the kill switch; not provoked on purpose)",
+    "local_concurrency": {
+      "how": "in-process app on this machine (CPU), demo index, k=10, TestClient per thread; not the Lambda",
+      "n_clients": 4,
+      "n_requests": 800,
+      "n_distinct_queries": 800,
+      "n_200": 800,
+      "n_5xx": 0,
+      "n_other_errors": 0,
+      "p50_ms": 693.1,
+      "p95_ms": 1007.2,
+      "requests_per_s": 5.5
+    }
+  },
+  "observations": {
+    "updated": "2026-12-16",
+    "git_sha": "d26d7ecc435b4b22fe08e1ffb489b8fd7a9e7153-dirty",
+    "how": "Taken by hand in chunk R, outside `psr review`; each entry names its command and log file (logs/ is git-ignored). Values copied from curl -w output, not rounded.",
+    "cold_start_after_idle": {
+      "when_utc": "2026-12-16T12:10:19Z",
+      "page_s": 1.592566,
+      "first_search_s": 21.203165,
+      "second_search_s": 0.313348,
+      "how": "curl -w time_total on /, then /search?q=usb c cable, then /search?q=yoga mat, first requests of the day to the function URL (idle period not confirmed from CloudWatch: no AWS login in this session); logs/r_tops2_cold.log. Init/Duration split not read (needs CloudWatch).",
+      "page_during_wait": "the page shows its loading state, 'Loading results', with no fetch timeout (app.js:25, finding F-5)"
+    }
   }
 }

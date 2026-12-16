@@ -4,7 +4,7 @@ Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
 Next: **chunk R** (`tasks/chunks/R.md`; index of all chunk plans: `tasks/chunks/README.md`),
-Phase 1 and Checkpoint A done; resume at Phase 2. Order after it: chunk F (engineering fixes, written at the R STOP from R's findings; it
+all phases done; **R STOP open** (`tasks/review.md`, draft `tasks/chunks/F.md`). Order after it: chunk F (engineering fixes, written at the R STOP from R's findings; it
 ends by re-running R2 for the before/after), then the M STOP (`ltr` or `ltr_open`, numbers under
 "Chunk M results"), then L3c (`tasks/chunks/L3c.md`, "Design rules", R2 and T-F1 findings as
 input), then L4.
@@ -112,12 +112,16 @@ Between chunks: new session, `/check`, then `/build`.
   - [x] Phase 1 (main): R1 fair comparison with the published baseline; R2 visitor-eye audit of
     about 40 queries (bm25 / `ltr` / `ltr_open`, Gemini labels, cause per bad result); R3
     train/serve skew and full-catalogue serving cost. Checkpoint A: gates, commit, push.
-  - [ ] Phase 2 (Sonnet reviewers, read-only, waves of 3): T-ML, T-RAG, T-SEC1; T-SEC2 (history
-    secrets/PII, pip-audit), T-API, T-QA; T-REL, T-DOC, T-SIMP.
-  - [ ] Phase 3 (main): T-OPS1 live API probe and local concurrency, T-OPS2 cold start, T-OPS3
+  - [x] Phase 2 (Sonnet reviewers, read-only, waves of 3): T-ML, T-RAG, T-SEC1; T-SEC2 (history
+    secrets/PII, pip-audit), T-API, T-QA; T-REL, T-DOC, T-SIMP. 93 findings in `tasks/review.md`
+    (1 blocker DOC-1, 34 major, 58 minor); blockers and majors checked against the code.
+  - [x] Phase 3 (main): T-OPS1 live API probe and local concurrency, T-OPS2 cold start, T-OPS3
     drift/cost/runbook, T-F1 frontend audit (findings only, to the L3c UI plan), T-CI.
-    Checkpoint B.
-  - [ ] **STOP (R):** user picks fixes (chunk F), model work, the M answer, then L3c.
+    Checkpoint B. Done except the AWS-login parts: T-OPS2 CloudWatch Init/Duration and all of
+    T-OPS3 (`terraform plan`, Cost Explorer, alarms, runbook) wait for `aws sso login --profile
+    psr` by the user (UNVERIFIED).
+  - [ ] **STOP (R, open):** user picks fixes (draft `tasks/chunks/F.md`), model work, the M
+    answer, then L3c; also the account-id masking (SEC-5) and repo visibility (public now).
 - [ ] L3c Page explains itself: before/after results, top-1 Exact share, plain wording, chip rule,
   page rewritten to the "Design rules" (plan: `tasks/chunks/L3c.md`; A1 done).
   **STOP** after Checkpoint C and after T8's plan.
@@ -730,8 +734,22 @@ One line each: date, decision, reason.
   and AWS untouched. R2 used 40 Gemini calls (approved 40-60), no errors. Findings: the
   published gap is mostly the metric convention; global IDF on the sample buys nothing;
   misspellings and negation fail at retrieval, absent products give five confident wrong rows.
+- 2026-12-16: Chunk R Phases 2-3 done (commit after Checkpoint B). New measurement step `psr
+  review live` (edge probes on the function URL, 4 x 200 local concurrency) with a fixture test;
+  cold-start values by hand in `reports/review.json` `observations`. Found: the GitHub repo is
+  public while the plans assumed private until L4, and the AWS account id is in
+  `tasks/chunks/done/L3_L3b.md` and in `tasks/plan.md` history (not a credential; no key, token or
+  `.env` anywhere in history). Reported to the user at once; nothing changed, waiting for the
+  user's decision. `tasks/chunks/L3c.md` is not edited (the user is rewriting it); R's page
+  findings for it are in `tasks/review.md` (DOC-1, F-*, R2).
 
 ## UNVERIFIED
+- R T-OPS2: Init/Duration of the 21.203165 s first search not read from CloudWatch and the idle period
+  not confirmed; R T-OPS3 (terraform plan, Cost Explorer, alarm state, runbook vs resources) not
+  run. Both need `aws sso login --profile psr` (user).
+- R reviewer numbers marked "reviewer sample" in `tasks/review.md` (RAG-1 recall at cuts 200/300,
+  RAG-3 miss analysis, RAG-5 plural gain, ML-7 ltr-dense CI) come from scratch scripts, not
+  reports; F re-measures them by code before any claim.
 - R3 full-catalogue cost: measured locally (WSL2 CPU), not deployed; the image size is an
   estimate (current image minus demo index plus full files), RSS is approximate.
 - R2 causes: the judge is a direction check (kappa 0.41); "coverage" is an upper bound because

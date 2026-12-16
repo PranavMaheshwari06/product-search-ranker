@@ -124,3 +124,29 @@ def test_audit_labels_every_shown_slot_and_resumes_from_its_cache(
     assert slots.groupby(["id", "system"]).size().max() <= 5
     again = json.loads(review.audit(fixtures=True).read_text())["audit"]
     assert again["queries_asked_this_run"] == 0
+
+
+def test_live_probes_and_local_concurrency_pass_on_the_fixture_app(
+    whole_catalogue_demo, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from product_search_ranker.serve import app as api
+
+    monkeypatch.setenv("PSR_DATA_MODE", "fixtures")
+    api.reset_index()
+    client = TestClient(api.app)
+
+    def fetch(method, path):
+        r = client.request(method, path)
+        return r.status_code, {k.lower() for k in r.headers}
+
+    try:
+        path = review.live(fixtures=True, fetch=fetch, n_clients=4, n_per_client=10)
+    finally:
+        api.reset_index()
+    lv = json.loads(path.read_text())["live"]
+    assert lv["n_probes"] == len(review.PROBES) and lv["n_probes_failed"] == 0, lv["probes"]
+    c = lv["local_concurrency"]
+    assert c["n_requests"] == 40 and c["n_5xx"] == 0 and c["n_other_errors"] == 0
+    assert 0 < c["p50_ms"] <= c["p95_ms"]

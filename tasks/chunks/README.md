@@ -7,8 +7,8 @@ One file per chunk. `STATE.md` says which chunk is next; `/build` reads that chu
 |---|---|---|
 | L3, L3b | `done/L3_L3b.md` | done |
 | M | `M.md` | M1-M3 done; its STOP waits for the R STOP |
-| R | `R.md` | next: measure and review, no fixes |
-| F | `F.md` | written at the R STOP from R's findings (engineering fixes, likely retrieval); ends by re-running R2 for the before/after |
+| R | `R.md` | all phases done; R STOP open (`tasks/review.md`) |
+| F | `F.md` | draft written at the R STOP; waits for the user's approval of its scope; ends by re-running R2 for the before/after |
 | M STOP | `M.md` | answered after F's re-run |
 | L3c | `L3c.md` | UI, after R, F and the M answer; "Inputs from R" filled at the R STOP |
 | L4 | (written after L3c) | final README numbers; user reviews before the repo goes public |

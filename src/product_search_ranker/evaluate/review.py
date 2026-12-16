@@ -630,3 +630,142 @@ def audit(fixtures: bool = False, provider=None) -> Path:
     if failed:
         raise SystemExit(f"{len(failed)} queries got no reply: rerun `psr review audit`")
     return path
+
+
+# T-OPS1 edge inputs for the public API: (case, method, path, expected status).
+PROBES = [
+    ("empty q", "GET", "/search?q=&locale=us&k=5", 422),
+    ("blank q", "GET", "/search?q=%20%20&locale=us&k=5", 422),
+    ("1000-character q", "GET", "/search?q=" + "a" * 1000 + "&locale=us&k=5", 422),
+    ("200-character q", "GET", "/search?q=" + "a" * 200 + "&locale=us&k=5", 200),
+    ("accents, es", "GET", "/search?q=cord%C3%B3n%20zapat%C3%ADllas&locale=es&k=3", 200),
+    ("emoji and a word", "GET", "/search?q=%F0%9F%91%9F%20shoes&locale=us&k=3", 200),
+    ("emoji only (no results)", "GET", "/search?q=%F0%9F%91%9F&locale=us&k=3", 200),
+    ("stopwords only, es (no results)", "GET", "/search?q=de%20la&locale=es&k=3", 200),
+    ("k=0", "GET", "/search?q=shoes&locale=us&k=0", 422),
+    ("k=100", "GET", "/search?q=shoes&locale=us&k=100", 200),
+    ("k=101", "GET", "/search?q=shoes&locale=us&k=101", 422),
+    ("unknown locale", "GET", "/search?q=shoes&locale=jp&k=3", 422),
+    ("POST /search", "POST", "/search?q=shoes&locale=us&k=3", 405),
+    ("/docs", "GET", "/docs", 404),
+    ("/openapi.json", "GET", "/openapi.json", 404),
+    ("/metrics", "GET", "/metrics", 404),
+    ("unknown path", "GET", "/nope", 404),
+    ("explain, unknown product", "GET", "/explain?q=shoes&locale=us&product_id=ZZZ", 404),
+    ("/health", "GET", "/health", 200),
+    ("page", "GET", "/", 200),
+]
+PROBE_HEADERS = (
+    "content-security-policy",
+    "x-content-type-options",
+    "referrer-policy",
+    "strict-transport-security",
+)
+
+
+def _function_url() -> str:
+    live_report = json.loads((config.reports_dir() / "aws_live.json").read_text())
+    return f"https://{live_report['function_url_host']}"
+
+
+def _urllib_fetch(base: str):
+    import urllib.error
+    import urllib.request
+
+    def fetch(method: str, path: str) -> tuple[int, set[str]]:
+        req = urllib.request.Request(base + path, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=130) as r:
+                return r.status, {k.lower() for k in r.headers}
+        except urllib.error.HTTPError as e:  # 4xx/5xx still carry status and headers
+            return e.code, {k.lower() for k in e.headers}
+
+    return fetch
+
+
+def _local_concurrency(fixtures: bool, n_clients: int, n_per_client: int) -> dict:
+    """`n_clients` threads, each with its own client, send the demo's test queries to the app
+    in this process (real demo index unless fixtures); the load happens before the clock."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi.testclient import TestClient
+
+    from product_search_ranker.serve import app as api
+    from product_search_ranker.serve.demo_index import demo_dir
+
+    meta = json.loads((demo_dir(fixtures) / "demo_meta.json").read_text())
+    test = pd.read_parquet(
+        config.processed_dir(fixtures) / "test.parquet", columns=["query_id", "query", "locale"]
+    )
+    q = test[test.query_id.isin(meta["test_query_ids"])].drop_duplicates(["query", "locale"])
+    q = q.sample(frac=1, random_state=config.SEED)
+    pairs = list(zip(q["query"], q.locale, strict=True))
+    n = n_clients * n_per_client
+    asks = [pairs[i % len(pairs)] for i in range(n)]  # repeats only if the split is small
+    if TestClient(api.app).get("/health").status_code != 200:
+        raise SystemExit("the local app did not load its index")
+    api.get_index().candidates.cache_clear()
+
+    def one_client(c: int) -> list[tuple[int, float]]:
+        client = TestClient(api.app)
+        out = []
+        for query, loc in asks[c::n_clients]:
+            t = time.perf_counter()
+            status = client.get("/search", params={"q": query, "locale": loc, "k": 10}).status_code
+            out.append((status, (time.perf_counter() - t) * 1000))
+        return out
+
+    t0 = time.perf_counter()
+    with ThreadPoolExecutor(n_clients) as ex:
+        res = [x for part in ex.map(one_client, range(n_clients)) for x in part]
+    wall = time.perf_counter() - t0
+    ok_ms = [ms for s, ms in res if s == 200]
+    return {
+        "n_clients": n_clients,
+        "n_requests": len(res),
+        "n_distinct_queries": len(set(asks)),
+        "n_200": len(ok_ms),
+        "n_5xx": sum(s >= 500 for s, _ in res),
+        "n_other_errors": sum(s != 200 and s < 500 for s, _ in res),
+        "p50_ms": round(float(np.percentile(ok_ms, 50)), 1),
+        "p95_ms": round(float(np.percentile(ok_ms, 95)), 1),
+        "requests_per_s": round(len(res) / wall, 1),
+    }
+
+
+def live(fixtures: bool = False, fetch=None, n_clients: int = 4, n_per_client: int = 200):
+    """T-OPS1: `PROBES` against the function URL (or `fetch`), then local concurrency."""
+    target = "caller's fetch" if fetch else "function URL (aws_live.json function_url_host)"
+    fetch = fetch or _urllib_fetch(_function_url())
+    probes = []
+    for case, method, path, expected in PROBES:
+        t = time.perf_counter()
+        status, headers = fetch(method, path)
+        missing = [h for h in PROBE_HEADERS if h not in headers]
+        probes.append(
+            {
+                "case": case,
+                "method": method,
+                "expected": expected,
+                "status": status,
+                "ms": round((time.perf_counter() - t) * 1000, 1),
+                "missing_headers": missing,
+                "ok": status == expected and not missing,
+            }
+        )
+    block = {
+        "probes_target": target,
+        "headers_checked": list(PROBE_HEADERS),
+        "n_probes": len(probes),
+        "n_probes_failed": sum(not p["ok"] for p in probes),
+        "probes": probes,
+        "not_probed": "429 (needs throttling or the kill switch; not provoked on purpose)",
+        "local_concurrency": {
+            "how": "in-process app on this machine (CPU), demo index, k=10, "
+            "TestClient per thread; not the Lambda",
+            **_local_concurrency(fixtures, n_clients, n_per_client),
+        },
+    }
+    path = write_block("live", block, fixtures)
+    print(f"wrote {path}: {block['n_probes_failed']} of {len(probes)} probes failed")
+    return path

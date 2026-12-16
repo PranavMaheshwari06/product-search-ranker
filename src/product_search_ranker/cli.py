@@ -252,7 +252,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=_agreement)
 
     s = sub.add_parser("review", help="chunk R measurements -> reports/review.json (measure only)")
-    s.add_argument("step", choices=("benchmark", "skew", "cost", "audit"))
+    s.add_argument("step", choices=("benchmark", "skew", "cost", "audit", "live"))
     s.set_defaults(func=_review)
     return p
 
