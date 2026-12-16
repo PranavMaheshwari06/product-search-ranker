@@ -5,7 +5,8 @@ Read this first in every session. Update it before every commit.
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
 Next: **chunk R** (whole-pipeline review, `tasks/plan.md` "Chunk R"), from R1. The M STOP
 (`ltr` or `ltr_open`, numbers under "Chunk M results") waits for the R STOP; then fixes (chunk F,
-planned at the R STOP), then L3c (the user is rewriting its UI plan; do not start it), then L4.
+planned at the R STOP), then L3c (UI plan rewritten 2026-12-16: "Design rules" in `tasks/plan.md`
+"Chunk L3c", R2 and T-F1 findings as input; starting prompt at the end of that section), then L4.
 L3b done 2026-12-14: redesigned page live (same function URL), `reports/aws_live_l3b.json`.
 L3 done 2026-12-14: measured values in `reports/aws_live.json`; AWS learning note
 `docs/notes/aws-deploy.md`. Terraform state is local, backed up in `~/psr-tfstate-backup/`.
@@ -686,6 +687,17 @@ One line each: date, decision, reason.
   security, API, QA, reliability, docs, simplicity, SRE, frontend); it changes no served code,
   model or AWS resource. New report `reports/review.json`. L3c is on hold: the user is
   rewriting its UI plan in another session.
+- 2026-12-16: L3c design rules (user): 20 design habits to avoid (cards, eyebrows, "·"
+  separators, numbered steps, load and scroll animation, glows, punchy fragments, invented
+  numbers, the words "quiet" and "real", and others), plus phone first, light and dark themes,
+  one accent, 1-2 typefaces. They override the L3c mock and the L3b look; the mock stays the
+  source for content and order, with no new mock round. Fixed in `tasks/plan.md` "Design rules":
+  one visual idea (the ranked list, each ranker row showing its keyword rank as the only
+  graphic), system font stack (no web font: the CSP has no `font-src` and the L3b font names
+  never loaded), one accent for the ranker only, no pinned header, no auto-rotating cloud, motion
+  only after a search. Checked by `test_page_design_rules`, a `gatecheck` number match on the
+  page, and a written 20-item review at Checkpoint C. No new dependency, no CSP change. Fits the
+  L3c session because T4-T7 rewrite the page anyway; T8-T9 may move to a second session.
 
 ## UNVERIFIED
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
