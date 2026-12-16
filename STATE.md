@@ -4,7 +4,7 @@ Read this first in every session. Update it before every commit.
 
 Current stage: **L** (local WSL2 machine; the cloud session ended, so chunk 3 onward runs here)
 Next: **chunk R** (`tasks/chunks/R.md`; index of all chunk plans: `tasks/chunks/README.md`),
-from R1. Order after it: chunk F (engineering fixes, written at the R STOP from R's findings; it
+Phase 1 and Checkpoint A done; resume at Phase 2. Order after it: chunk F (engineering fixes, written at the R STOP from R's findings; it
 ends by re-running R2 for the before/after), then the M STOP (`ltr` or `ltr_open`, numbers under
 "Chunk M results"), then L3c (`tasks/chunks/L3c.md`, "Design rules", R2 and T-F1 findings as
 input), then L4.
@@ -109,7 +109,7 @@ Between chunks: new session, `/check`, then `/build`.
     the R STOP (user decision 2026-12-16).
 - [ ] R Whole-pipeline review before the UI work (plan: `tasks/chunks/R.md`). Measure and
   review only; fixes become chunk F. **STOP** at the end with `tasks/review.md`.
-  - [ ] Phase 1 (main): R1 fair comparison with the published baseline; R2 visitor-eye audit of
+  - [x] Phase 1 (main): R1 fair comparison with the published baseline; R2 visitor-eye audit of
     about 40 queries (bm25 / `ltr` / `ltr_open`, Gemini labels, cause per bad result); R3
     train/serve skew and full-catalogue serving cost. Checkpoint A: gates, commit, push.
   - [ ] Phase 2 (Sonnet reviewers, read-only, waves of 3): T-ML, T-RAG, T-SEC1; T-SEC2 (history
@@ -282,6 +282,25 @@ direction check: 59% pair agreement with humans, kappa 0.41, lenient on I): Exac
 Against the plan's rule ("switch only if (b) improves and (a) does not drop beyond its CI"):
 (b) improves on both label sources; (a) drops by 0.0047 with a CI below 0, so the rule as
 written says keep `ltr`. The user decides at the STOP.
+
+### Chunk R results (`reports/review.json`, write-up in `tasks/review.md`)
+R1, test split, us + es, 11,373 queries (`benchmark`): `ltr` NDCG@10 paper gains 0.742; whole
+judged list, paper gains 0.8511 [0.8484, 0.8538]; whole list, esci-data script gains (S 0.01,
+C 0.1) 0.8339 [0.8308, 0.837]. Random order gets 0.5665 / 0.7445 / 0.7129. Published: README
+0.83 (us + es + jp, script convention, fine-tuned cross-encoders), KDD Cup 2022 baseline 0.8503
+(`published`). Most of the 0.742 vs 0.83 gap is the convention; jp and the paper's Table 4 keep
+it from being an exact match. Dense re-scored on CPU differs from the GPU-encoded saved run on
+121 queries (mean 1.6e-05).
+
+R2, 40 new visitor queries on the demo index, Gemini judge, top 5 (`audit`): Exact `bm25`
+0.455, `ltr` 0.49, `ltr_open` 0.53; Irrelevant 0.205, 0.25, 0.165; top-1 Exact 0.5, 0.575,
+0.725. Hard queries (negation, units) Exact 0.175-0.25; "dog food no chicken" all I everywhere.
+
+R3 (`skew`, `cost`): demo vs full-index BM25 features median Spearman 0.9993-1.0, `ltr` keeps
+0.9702 of its top 5; setting (b) on the demo flatters (`ltr` Exact 0.4624 demo vs 0.3059 full
+index, same 1,195 queries); `ltr_open - ltr` Exact on the demo +0.03 [0.0214, 0.0387]. Full
+catalogue: image estimate 5,576.1 MB (current 4,001.1), load 10.87 s and about 2,966 MB RSS
+locally, retrieval p95 65.5 ms (demo 24.3).
 
 ## Decision log
 One line each: date, decision, reason.
@@ -705,8 +724,19 @@ One line each: date, decision, reason.
   only after a search. Checked by `test_page_design_rules`, a `gatecheck` number match on the
   page, and a written 20-item review at Checkpoint C. No new dependency, no CSP change. Fits the
   L3c session because T4-T7 rewrite the page anyway; T8-T9 may move to a second session.
+- 2026-12-16: Chunk R Phase 1 done. Measurement code only: `evaluate/metrics.py` gains a
+  cutoff (`k=None`, whole list) and a gains option, defaults unchanged; new
+  `evaluate/review.py` and `psr review benchmark|skew|cost|audit`. Served code, models, image
+  and AWS untouched. R2 used 40 Gemini calls (approved 40-60), no errors. Findings: the
+  published gap is mostly the metric convention; global IDF on the sample buys nothing;
+  misspellings and negation fail at retrieval, absent products give five confident wrong rows.
 
 ## UNVERIFIED
+- R3 full-catalogue cost: measured locally (WSL2 CPU), not deployed; the image size is an
+  estimate (current image minus demo index plus full files), RSS is approximate.
+- R2 causes: the judge is a direction check (kappa 0.41); "coverage" is an upper bound because
+  the probes match on the query's own words, so misspelled and negated queries count retrieval
+  failures as coverage (`tasks/review.md` R2).
 Things written but not run. Each line: file, what is unverified, how to check. Delete the line
 when it is confirmed or fixed.
 

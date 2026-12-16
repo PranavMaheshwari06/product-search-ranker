@@ -6,12 +6,12 @@ import pandas as pd
 from product_search_ranker import config
 
 
-def dcg(gains, k: int = config.K) -> float:
+def dcg(gains, k: int | None = config.K) -> float:
     g = np.asarray(gains, dtype=np.float64)[:k]
     return float((g / np.log2(np.arange(2, len(g) + 2))).sum())
 
 
-def ndcg(gains_in_rank_order, k: int = config.K) -> float | None:
+def ndcg(gains_in_rank_order, k: int | None = config.K) -> float | None:
     """None when IDCG is 0 (no candidate with gain > 0): the caller excludes and counts it."""
     idcg = dcg(sorted(gains_in_rank_order, reverse=True), k)
     if idcg == 0:
@@ -27,15 +27,19 @@ def reciprocal_rank(labels_in_rank_order) -> float:
     return 0.0
 
 
-def per_query(df: pd.DataFrame, scores, k: int = config.K) -> pd.DataFrame:
+def per_query(
+    df: pd.DataFrame, scores, k: int | None = config.K, gains: dict = config.GAINS
+) -> pd.DataFrame:
     """One row per query: query_id, locale, ndcg (NaN if excluded), rr, excluded.
 
     Candidates are sorted by score, descending, ties broken by product_id so runs are
     deterministic. Excluded queries keep rr = NaN too, so both means use the same queries.
+    `k=None` scores the whole list and `gains` swaps the label gains: both only for comparing
+    with published numbers (R1); the project metric stays NDCG@10 with `config.GAINS`.
     """
     d = df[["query_id", "locale", "product_id", "label"]].assign(score=np.asarray(scores))
     d = d.sort_values(["query_id", "score", "product_id"], ascending=[True, False, True])
-    d["gain"] = d.label.map(config.GAINS)
+    d["gain"] = d.label.map(gains)
     rows = []
     for (qid, locale), g in d.groupby(["query_id", "locale"], sort=False):
         n = ndcg(g.gain.to_numpy(), k)

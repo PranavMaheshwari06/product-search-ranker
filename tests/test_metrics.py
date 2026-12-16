@@ -65,3 +65,25 @@ def test_dcg_cuts_at_k():
     assert metrics.dcg([1.0] * 12, k=10) == pytest.approx(
         sum(1 / log2(i + 1) for i in range(1, 11))
     )
+
+
+# R1: the esci-data baseline is scored with trec_eval `ndcg` (whole judged list, no cutoff) and
+# gains S 0.01, C 0.1 (`ranking/launch-predictions-task1.sh`), the reverse of the paper's S/C.
+SCRIPT_GAINS = {"E": 1.0, "S": 0.01, "C": 0.1, "I": 0.0}
+
+
+def test_full_list_ndcg_on_two_hand_computed_queries():
+    two = HAND[HAND.query_id.isin([2, 3])]
+    pq = metrics.per_query(two, two.score, k=None).set_index("query_id")
+    # q2 has 3 candidates, so the cutoff changes nothing.
+    assert pq.ndcg[2] == pytest.approx(Q2_NDCG)
+    # q3: the E at rank 11 now counts.
+    assert pq.ndcg[3] == pytest.approx((0.1 + 1 / log2(12)) / (1 + 0.1 / log2(3)))
+    assert pq.ndcg[3] == pytest.approx(0.356453, abs=1e-6)
+
+
+def test_full_list_ndcg_with_script_gains():
+    two = HAND[HAND.query_id.isin([2, 3])]
+    pq = metrics.per_query(two, two.score, k=None, gains=SCRIPT_GAINS).set_index("query_id")
+    assert pq.ndcg[2] == pytest.approx((0.01 / log2(3) + 1 / log2(4)) / (1 + 0.01 / log2(3)))
+    assert pq.ndcg[3] == pytest.approx((0.01 + 1 / log2(12)) / (1 + 0.01 / log2(3)))

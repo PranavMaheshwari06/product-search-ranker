@@ -147,6 +147,13 @@ def _qu(args):
     run(fixtures, provider=provider, record=args.record, limit=args.limit)
 
 
+def _review(args):
+    from product_search_ranker.evaluate import review
+
+    fixtures = config.fixtures_mode(args.fixtures)
+    getattr(review, args.step)(fixtures=fixtures)
+
+
 def _add_llm_args(s) -> None:
     s.add_argument(
         "--provider",
@@ -243,6 +250,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("agreement", help="judge vs human labels -> judge.json, confusion plot")
     s.add_argument("--systems", help="comma-separated; default: every system with a test run")
     s.set_defaults(func=_agreement)
+
+    s = sub.add_parser("review", help="chunk R measurements -> reports/review.json (measure only)")
+    s.add_argument("step", choices=("benchmark", "skew", "cost", "audit"))
+    s.set_defaults(func=_review)
     return p
 
 
