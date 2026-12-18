@@ -19,3 +19,8 @@ __pycache__/
 *.tfplan
 # local design-tool config
 .impeccable/
+# local workflow files, never published
+/CLAUDE.md
+/.claude/
+/tasks/
+/STATE.md
