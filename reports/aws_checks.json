@@ -1,0 +1,143 @@
+{
+ "checked": "2026-12-18",
+ "how": "read-only AWS CLI and `terraform plan -lock=false` (profile psr, eu-central-1); masked outputs in logs/b1/ (not committed); account id never written",
+ "identity": {
+  "role": "AWSReservedSSO_AdministratorAccess (SSO)",
+  "account": "masked"
+ },
+ "cold_start_2026_12_16": {
+  "how": "CloudWatch REPORT lines of /aws/lambda/psr, 11:40-12:40 UTC",
+  "environment_init": {
+   "end_utc": "2026-12-16T12:10:21.121+00:00",
+   "request_id": "4f3e8ddd-81f5-41b0-97e5-849d132ec0c6",
+   "duration_ms": 79.79,
+   "max_memory_used_mb": 90,
+   "init_duration_ms": 1176.13
+  },
+  "first_search": {
+   "end_utc": "2026-12-16T12:10:42.333+00:00",
+   "request_id": "5a47c9a3-0286-466b-9b4b-aaae9db4775b",
+   "duration_ms": 21069.08,
+   "max_memory_used_mb": 1844,
+   "init_duration_ms": null
+  },
+  "reading": "the 21 s first search ran in an environment that had already finished init (Init Duration on the request before it); the time is the lazy index + e5 load inside the request, not Lambda init"
+ },
+ "kill_switch_trip_2026_12_16": {
+  "how": "same REPORT lines, alarm history, /aws/lambda/psr-kill-switch log",
+  "environments_started": 4,
+  "index_loads_ms": [
+   52413.05,
+   50489.86,
+   106020.97
+  ],
+  "alarm_history": [
+   {
+    "alarm": "psr-compute-per-5min",
+    "at": "2026-12-16T13:38:02.785000+01:00",
+    "summary": "Alarm updated from ALARM to OK"
+   },
+   {
+    "alarm": "psr-compute-per-5min",
+    "at": "2026-12-16T13:36:02.784000+01:00",
+    "summary": "Alarm updated from OK to ALARM"
+   },
+   {
+    "alarm": "psr-compute-per-5min",
+    "at": "2026-12-14T12:06:31.756000+01:00",
+    "summary": "Alarm updated from ALARM to OK"
+   },
+   {
+    "alarm": "psr-compute-per-5min",
+    "at": "2026-12-14T12:02:31.757000+01:00",
+    "summary": "Alarm updated from OK to ALARM"
+   },
+   {
+    "alarm": "psr-compute-per-5min",
+    "at": "2026-12-14T12:00:31.757000+01:00",
+    "summary": "Alarm updated from INSUFFICIENT_DATA to OK"
+   },
+   {
+    "alarm": "psr-compute-per-hour",
+    "at": "2026-12-14T12:19:42.434000+01:00",
+    "summary": "Alarm updated from ALARM to OK"
+   },
+   {
+    "alarm": "psr-compute-per-hour",
+    "at": "2026-12-14T12:19:05.630000+01:00",
+    "summary": "Alarm updated from OK to ALARM"
+   },
+   {
+    "alarm": "psr-compute-per-hour",
+    "at": "2026-12-14T12:00:48.251000+01:00",
+    "summary": "Alarm updated from INSUFFICIENT_DATA to OK"
+   }
+  ],
+  "kill_switch": [
+   {
+    "at_utc": "2026-12-16T12:36:09.895+00:00",
+    "line": "kill switch: psr reserved concurrency set to 0"
+   }
+  ],
+  "reading": "page loads while the first environment was still loading the index went to new environments, each of which loaded the index again; the parallel loads took 50-106 s each (21 s alone) and their sum crossed the 150 s per 5 min alarm"
+ },
+ "alarms_now": {
+  "psr-compute-per-5min": {
+   "state": "OK",
+   "threshold": 150000.0,
+   "period_s": 300
+  },
+  "psr-compute-per-hour": {
+   "state": "OK",
+   "threshold": 240000.0,
+   "period_s": 3600
+  },
+  "psr-kill-switch-errors": {
+   "state": "OK",
+   "threshold": 0.0,
+   "period_s": 300
+  },
+  "psr-kill-switch-throttles": {
+   "state": "OK",
+   "threshold": 0.0,
+   "period_s": 300
+  }
+ },
+ "concurrency": {
+  "account_limit": 10,
+  "unreserved": 10,
+  "psr_reserved": 0
+ },
+ "function": {
+  "memory_mb": 3008,
+  "timeout_s": 120,
+  "env_vars": [
+   "PSR_BUCKET"
+  ],
+  "last_modified": "2026-12-14T20:25:32.000+0000"
+ },
+ "budget": {
+  "limit_usd": 10.0,
+  "actual_spend_usd": 0.0
+ },
+ "cost_explorer": {
+  "period": {
+   "Start": "2026-12-01",
+   "End": "2026-12-19"
+  },
+  "estimated": true,
+  "unblended_usd_total": 0.0,
+  "calls": 1
+ },
+ "terraform": {
+  "plan_exit_code": 2,
+  "plan_summary": "Plan: 0 to add, 2 to change, 0 to destroy.",
+  "attribute_changes": [
+   "policy = jsonencode(",
+   "reserved_concurrent_executions = 0 -> -1"
+  ],
+  "state_resources": 25,
+  "state_data_sources": 6,
+  "reading": "the only drift is the kill switch's reserved concurrency 0 (plan would set -1); the kill-switch policy diff is a re-read that depends on it, same statements"
+ }
+}
