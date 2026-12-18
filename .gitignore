@@ -21,6 +21,6 @@ __pycache__/
 .impeccable/
 # local workflow files, never published
 /CLAUDE.md
-/.claude/
-/tasks/
+/.claude
+/tasks
 /STATE.md
