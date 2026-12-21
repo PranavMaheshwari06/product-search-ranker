@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-14",
-  "git_sha": "17b6298eb4c70703a56e3b9fbeadda339648f7e4",
+  "updated": "2026-12-21",
+  "git_sha": "a0ad4630741805cf5fb26a42441d3610e6b0fe97",
   "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177",
   "split": "test",
   "gains": {
@@ -2533,6 +2533,38 @@
           }
         }
       ]
+    }
+  },
+  "runs": {
+    "bm25": {
+      "updated": "2026-12-21",
+      "git_sha": "708b92274613f4020ef075e89b55bdc86ab78a2b",
+      "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177"
+    },
+    "dense": {
+      "updated": "2026-11-17",
+      "git_sha": "unknown (saved before per-run stamps)",
+      "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177"
+    },
+    "hybrid": {
+      "updated": "2026-11-17",
+      "git_sha": "unknown (saved before per-run stamps)",
+      "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177"
+    },
+    "ltr": {
+      "updated": "2026-12-21",
+      "git_sha": "a0ad4630741805cf5fb26a42441d3610e6b0fe97",
+      "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177"
+    },
+    "ltr_open": {
+      "updated": "2026-12-14",
+      "git_sha": "unknown (saved before per-run stamps)",
+      "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177"
+    },
+    "ltr_qu": {
+      "updated": "2026-11-24",
+      "git_sha": "unknown (saved before per-run stamps)",
+      "data_sha": "b09cb98146bfc0f25509bb3e2c7f518430e73b1cf6f7168eca61b3451aa4e177"
     }
   }
 }
