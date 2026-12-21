@@ -63,6 +63,7 @@ def per_query(split: str = "test", fixtures: bool = False) -> tuple[pd.DataFrame
             tops = fuse(bi.all_scores(q), emb @ qv[j], ids)
             rows.append((qid, loc, *(len(e & set(t[:K_RECALL].tolist())) / len(e) for t in tops)))
         took = time.time() - t0
+        del bi, di, emb  # one locale's indexes at a time
         print(f"recall {split} {loc}: {len(queries):,} queries, {took:.0f} s", flush=True)
     return pd.DataFrame(rows, columns=["query_id", "locale", *LISTS]), counts
 
