@@ -35,4 +35,13 @@ def test_plural_and_possessive_strip_both_locales():
     assert tokenize("men's shoes", "us") == tokenize("men shoe", "us") == ["men", "shoe"]
     assert tokenize("Women’s glass cups", "us") == ["women", "glass", "cup"]
     assert tokenize("pantalones camisetas", "es") == tokenize("pantalon camiseta", "es")
-    assert tokenize("4 pcs 64gb", "us") == ["4", "pcs", "64gb"]  # short or not alphabetic: kept
+    assert tokenize("4 pcs ps5", "us") == ["4", "pcs", "ps5"]  # short or not alphabetic: kept
+
+
+def test_number_unit_split_both_locales_and_in_is_not_a_unit():
+    # RAG-7: "64gb" and "64 gb" were different tokens. QA-7: "in" made any "x in y" a unit query.
+    assert tokenize("64gb usb", "us") == tokenize("64 gb usb", "us") == ["64", "gb", "usb"]
+    assert tokenize("botella 500ml", "es") == tokenize("botella 500 ml", "es")
+    assert tokenize("botella 500ml", "es") == ["botella", "500", "ml"]
+    assert "number_or_unit" not in query_slices("shoes in black", "us")
+    assert "number_or_unit" in query_slices("tv 55 inch", "us")

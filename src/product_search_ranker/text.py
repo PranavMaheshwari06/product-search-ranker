@@ -13,16 +13,18 @@ STOPWORDS_ES = frozenset(
 NEGATION_EN = {"without", "no", "not", "non"}
 NEGATION_ES = {"sin", "no", "excepto"}
 UNITS = (
-    "oz|ml|l|lb|lbs|kg|g|mg|gb|tb|mb|inch|in|cm|mm|m|ft|pack|pk|count|ct|pcs|piezas|pulgadas|"
+    "oz|ml|l|lb|lbs|kg|g|mg|gb|tb|mb|inch|cm|mm|m|ft|pack|pk|count|ct|pcs|piezas|pulgadas|"
     "litros|gramos|unidades|w|v|mah|hz"
 )
 NUMBER_OR_UNIT_RE = re.compile(rf"\d|\b({UNITS})\b", re.IGNORECASE)
+# RAG-7: "64gb" and "64 gb" meet on two tokens.
+NUMBER_UNIT_RE = re.compile(rf"(\d+)({UNITS})")
 
 LENGTH_SLICES = ("len_1_2", "len_3_5", "len_6_plus")
 SLICES = (*LENGTH_SLICES, "negation", "number_or_unit", "brand_in_query")
 HARD_SLICES = ("negation", "number_or_unit", "brand_in_query")
 # Bump on any change to `tokenize`: BM25 indexes and feature caches record it and rebuild.
-TOKENIZER_VERSION = 2
+TOKENIZER_VERSION = 3
 
 
 def normalize(s: str) -> str:
@@ -52,7 +54,13 @@ def singular(t: str, locale: str) -> str:
 def tokenize(s: str | None, locale: str = "us") -> list[str]:
     tokens = TOKEN_RE.findall(POSSESSIVE_RE.sub("", normalize(s or "")))
     stop = STOPWORDS_ES if locale == "es" else _english_stopwords()
-    return [singular(t, locale) for t in tokens if t not in stop]
+    out = []
+    for t in tokens:
+        if m := NUMBER_UNIT_RE.fullmatch(t):
+            out += [m[1], m[2]]
+        elif t not in stop:
+            out.append(singular(t, locale))
+    return out
 
 
 def _english_stopwords() -> frozenset[str]:
