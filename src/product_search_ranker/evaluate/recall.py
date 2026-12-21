@@ -46,14 +46,17 @@ def per_query(split: str = "test", fixtures: bool = False) -> tuple[pd.DataFrame
         queries = part.drop_duplicates("query_id").sort_values("query_id")
         counts["n_excluded_no_exact"][loc] = int((~queries.query_id.isin(exact.index)).sum())
         queries = queries[queries.query_id.isin(exact.index)]
+        # Encoded before the tokenizer filter (the cache then holds across tokenizer steps) and
+        # before the indexes load: e5 and both indexes at once did not fit in RAM (F2, 3.2 GB).
+        qv = query_vectors(queries["query"].tolist(), split, loc, fixtures)
+        dense.model.cache_clear()
         empty = np.array([not tokenize(q, loc) for q in queries["query"]], dtype=bool)
         counts["n_skipped_empty"][loc] = int(empty.sum())
-        queries = queries[~empty]
+        queries, qv = queries[~empty], qv[~empty]
         bi, di = bm25.Bm25Index(loc, "all", fixtures), dense.DenseIndex(loc, fixtures)
         if bi.ids != di.ids:
             raise SystemExit(f"bm25 and dense {loc} indexes list products in different orders")
         emb, ids = np.asarray(di.emb, dtype=np.float32), np.asarray(di.ids)
-        qv = query_vectors(queries["query"].tolist(), split, loc, fixtures)
         t0 = time.time()
         for j, (qid, q) in enumerate(zip(queries.query_id, queries["query"], strict=True)):
             e = {bi.row[p] for p in exact[qid]}
