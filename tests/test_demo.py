@@ -104,22 +104,33 @@ def test_fuse_breaks_ties_by_product_id():
     assert ids[d_top].tolist() == ["a", "b", "c"]
 
 
-def test_query_without_words_has_no_candidates(demo):
+@pytest.mark.parametrize(
+    "query, locale", [("!!! ??", "us"), ("the of", "us"), ("de la", "es"), ("sin", "es")]
+)
+def test_query_without_words_has_no_candidates(demo, query, locale):
+    """QA-2: the empty-query guard tokenizes in the query's locale."""
     index = demo_index.DemoIndex(fixtures=True)
-    assert index.search("!!! ??", "us") == []
-    assert index.explain("the", "us", "B000000000") is None  # only a stopword
+    assert index.search(query, locale) == []
+    assert index.explain(query, locale, "B000000000") is None
 
 
-def test_serving_features_equal_the_training_scorers(demo):
-    """Same rows scored by the functions `features.build` uses give the same feature values."""
+@pytest.mark.parametrize("locale", ["us", "es"])
+def test_serving_features_equal_the_training_scorers(demo, locale):
+    """Same rows scored by the functions `features.build` uses give the same feature values,
+    in both locales (QA-3)."""
     index = demo_index.DemoIndex(fixtures=True)
-    q, path = "usb cable", demo_index.demo_dir(True)
-    feat = index.candidates(q, "us")[0]
-    df = index.products["us"].loc[feat.product_id].reset_index(drop=True)
+    path = demo_index.demo_dir(True)
+    # An es query that keeps a Spanish stopword, so a locale mix-up changes the features.
+    title = index.products["es"].product_title.iloc[0]
+    q = "usb cable" if locale == "us" else " de ".join(title.split()[:2])
+    feat = index.candidates(q, locale)[0]
+    df = index.products[locale].loc[feat.product_id].reset_index(drop=True)
     df.insert(0, "query_id", 0)
     df.insert(1, "query", q)
     scores = {
-        f"bm25_{f}": bm25.Bm25Index("us", f, path=path / f"bm25_us_{f}").scores(q, df.product_id)
+        f"bm25_{f}": bm25.Bm25Index(locale, f, path=path / f"bm25_{locale}_{f}").scores(
+            q, df.product_id
+        )
         for f in bm25.FIELDS
     }
     scores["dense_cos"] = dense.score(df[features.KEY_COLUMNS], fixtures=True)

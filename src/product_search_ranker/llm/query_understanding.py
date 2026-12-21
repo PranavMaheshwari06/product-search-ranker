@@ -16,7 +16,7 @@ import pandas as pd
 from pydantic import BaseModel, ValidationError
 
 from product_search_ranker import config
-from product_search_ranker.llm.client import LLMError, complete_json, cost_usd, prompt_hash
+from product_search_ranker.llm.client import LLMError, complete_json, prompt_hash
 from product_search_ranker.text import HARD_SLICES, normalize, query_slices, tokenize
 
 BATCH = 20
@@ -199,7 +199,6 @@ def summary(cov: pd.DataFrame, cache: dict[int, dict]) -> dict:
         "n_calls": len(metas),
         "input_tokens": tin,
         "output_tokens": tout,
-        "cost_usd": cost_usd(tin, tout),
     }
 
 
@@ -291,10 +290,6 @@ def write_report(df: pd.DataFrame, runs: dict[str, pd.DataFrame], fixtures: bool
     pq = {name: runs[name][runs[name].query_id.isin(hard)] for name in ("ltr", "ltr_qu")}
     cache = read_cache(fixtures)
     usage = summary(coverage(fixtures), cache)
-    done = sum(s["done"] for s in usage["per_split"].values())
-    per_1k = (
-        None if usage["cost_usd"] is None or not done else round(usage["cost_usd"] / done * 1e3, 4)
-    )
     locs = [loc for loc in config.LOCALES if (pq["ltr"].locale == loc).any()] + ["all"]
 
     def by_loc(p, loc):
@@ -319,7 +314,6 @@ def write_report(df: pd.DataFrame, runs: dict[str, pd.DataFrame], fixtures: bool
             for loc in locs
         ],  # fmt: skip
         **usage,
-        "cost_per_1k_queries_usd": per_1k,
     }
     path = report_path(fixtures)
     path.parent.mkdir(parents=True, exist_ok=True)

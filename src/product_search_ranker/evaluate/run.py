@@ -128,9 +128,12 @@ def evaluate(
     df = load_split(split, fixtures)
     runs = runs_dir(split, fixtures, candidate)
     runs.mkdir(parents=True, exist_ok=True)
+    sha = data_sha(fixtures)
     for name in systems:
         pq = metrics.per_query(df, score_system(name, df, fixtures, split))
         pq.to_parquet(runs / f"{name}.parquet", index=False)
+        stamp = {"updated": date.today().isoformat(), "git_sha": git_sha(), "data_sha": sha}
+        (runs / f"{name}.json").write_text(json.dumps(stamp) + "\n")
         print(f"wrote {runs / f'{name}.parquet'}")
 
     path = report_path(split, fixtures, candidate)
@@ -138,12 +141,22 @@ def evaluate(
     report.update(
         updated=date.today().isoformat(),
         git_sha=git_sha(),
-        data_sha=data_sha(fixtures),
+        data_sha=sha,
         split=split,
         gains=config.GAINS,
     )
     # Every system with a saved run is re-summarised; systems without one are left as they are.
+    # Each run carries its own commit and data stamp: a run scored on other data stops the call.
     all_runs = {p.stem: pd.read_parquet(p) for p in sorted(runs.glob("*.parquet"))}
+    report["runs"] = {}
+    for name in all_runs:
+        stamp_path = runs / f"{name}.json"
+        if not stamp_path.exists():
+            raise SystemExit(f"{stamp_path} is missing: rerun `psr eval --systems {name}`")
+        stamp = json.loads(stamp_path.read_text())
+        if stamp["data_sha"] != sha:
+            raise SystemExit(f"{name}: run scored on other data; rerun `psr eval --systems {name}`")
+        report["runs"][name] = stamp
     report.setdefault("systems", {})
     for name, pq in all_runs.items():
         report["systems"][name] = {

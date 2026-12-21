@@ -40,6 +40,10 @@ def per_query(
     d = df[["query_id", "locale", "product_id", "label"]].assign(score=np.asarray(scores))
     d = d.sort_values(["query_id", "score", "product_id"], ascending=[True, False, True])
     d["gain"] = d.label.map(gains)
+    if d.gain.isna().any():  # a NaN gain would give a NaN ndcg that is not marked excluded
+        raise ValueError(f"labels without a gain: {sorted(map(str, set(d.label[d.gain.isna()])))}")
+    if d.locale.isna().any():
+        raise ValueError(f"{int(d.locale.isna().sum())} rows have no locale")
     rows = []
     for (qid, locale), g in d.groupby(["query_id", "locale"], sort=False):
         n = ndcg(g.gain.to_numpy(), k)

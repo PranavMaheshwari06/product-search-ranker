@@ -155,12 +155,37 @@ def labels_path(fixtures: bool):
     return config.eval_reports_dir(fixtures) / "judge_labels.parquet"
 
 
-def read_cache(fixtures: bool) -> dict[str, dict]:
-    path = cache_path(fixtures)
+def _read_jsonl(path) -> dict[str, dict]:
+    """Records of an append-only cache by key, a later line winning. A line torn by a crash
+    mid-write is skipped and counted, so its query is asked again instead of the run crashing."""
     if not path.exists():
         return {}
-    recs = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    return {r["key"]: r for r in recs}
+    recs, torn = {}, 0
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            torn += 1
+            continue
+        recs[rec["key"]] = rec
+    if torn:
+        print(f"{path.name}: skipped {torn} torn line(s), asked again", flush=True)
+    return recs
+
+
+def _append(path):
+    """`path` opened for appending, on a fresh line if the last write was torn."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = path.open("a")
+    if f.tell() and not path.read_bytes().endswith(b"\n"):
+        f.write("\n")
+    return f
+
+
+def read_cache(fixtures: bool) -> dict[str, dict]:
+    return _read_jsonl(cache_path(fixtures))
 
 
 def run(fixtures: bool = False, provider=None, model=None, record=False) -> pd.DataFrame:
@@ -171,15 +196,14 @@ def run(fixtures: bool = False, provider=None, model=None, record=False) -> pd.D
         raise SystemExit(f"{split} is missing: run `psr {'--fixtures ' * fixtures}prepare` first")
     picked = sample(pd.read_parquet(split, columns=COLUMNS))
     done = read_cache(fixtures)
-    path = cache_path(fixtures)
-    path.parent.mkdir(parents=True, exist_ok=True)
     queries = sorted(picked.query_id.unique())
     single_ids = single_query_ids(queries)
-    with path.open("a") as f:
+    with _append(cache_path(fixtures)) as f:
         for i, qid in enumerate(queries, 1):
             rows = picked[picked.query_id == qid]
             todo = []
-            if f"batch:{qid}" not in done:
+            # A batch with missing labels is asked again, as in `run_open`.
+            if (rec := done.get(f"batch:{qid}")) is None or rec["missing"]:
                 rec = judge_query(rows, provider, model, record)
                 todo += [rec] if rec else []
             if qid in single_ids:
@@ -256,14 +280,10 @@ def run_open(fixtures: bool = False, provider=None, model=None, record=False) ->
     picked.insert(1, "query", picked.query_id.map(queries))
     picked["label"] = None
     path = open_cache_path(fixtures)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    done = {}
-    if path.exists():
-        recs = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-        done = {r["key"]: r for r in recs}  # a later line for a key replaces an earlier one
+    done = _read_jsonl(path)
     todo = sorted(picked.query_id.unique())
     labels, failed = {}, 0
-    with path.open("a") as f:
+    with _append(path) as f:
         for i, qid in enumerate(todo, 1):
             batch = picked[picked.query_id == qid]
             key = _open_key(batch)
@@ -283,9 +303,11 @@ def run_open(fixtures: bool = False, provider=None, model=None, record=False) ->
     ]
     out = open_labels_path(fixtures)
     out.parent.mkdir(parents=True, exist_ok=True)
-    picked[["query_id", "locale", "product_id", "label_judge"]].to_parquet(out, index=False)
-    n_missing = int(picked.label_judge.isna().sum())
-    print(f"wrote {out} ({len(picked)} pairs, {n_missing} missing, {failed} queries failed)")
+    # Only labelled pairs are written; `open_retrieval` counts the top-k slots left unlabelled.
+    labelled = picked[picked.label_judge.notna()]
+    labelled[["query_id", "locale", "product_id", "label_judge"]].to_parquet(out, index=False)
+    n_missing = len(picked) - len(labelled)
+    print(f"wrote {out} ({len(labelled)} pairs, {n_missing} missing, {failed} queries failed)")
     if n_missing:
         raise SystemExit(
             f"{n_missing} pairs have no judge label ({failed} queries got no reply): "

@@ -140,16 +140,18 @@ def evaluate(fixtures: bool = False) -> Path:
     if labels.exists():
         llm = pd.read_parquet(labels).set_index(["query_id", "product_id"]).label_judge
         sampled = set(llm.index.get_level_values(0))
-        filled = {}
+        filled, unlabelled = {}, {}
         for name, r in ranked.items():
             r = r[r.query_id.isin(sampled)]
             fill = llm.reindex(pd.MultiIndex.from_frame(r[["query_id", "product_id"]])).to_numpy()
             # Only top-k rows were sent to the judge; lower rows stay unjudged and do not count.
-            filled[name] = slot_shares(
-                r.assign(label=r.label.fillna(pd.Series(fill, index=r.index))), K
-            )
+            r = r.assign(label=r.label.fillna(pd.Series(fill, index=r.index)))
+            filled[name] = slot_shares(r, K)
+            unlabelled[name] = int((r.label.isna() & (r["rank"] <= K)).sum())
         block["with_llm_labels"] = {
             "note": "human label where judged, else the LLM judge's label; LLM E is not human E",
+            # Top-k slots of the sampled queries that neither humans nor the judge labelled.
+            "n_unlabelled_slots": unlabelled,
             **_block(filled, locale),
         }
     report = json.loads(path.read_text())

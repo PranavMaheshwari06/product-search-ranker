@@ -87,3 +87,14 @@ def test_full_list_ndcg_with_script_gains():
     pq = metrics.per_query(two, two.score, k=None, gains=SCRIPT_GAINS).set_index("query_id")
     assert pq.ndcg[2] == pytest.approx((0.01 / log2(3) + 1 / log2(4)) / (1 + 0.01 / log2(3)))
     assert pq.ndcg[3] == pytest.approx((0.01 + 1 / log2(12)) / (1 + 0.01 / log2(3)))
+
+
+@pytest.mark.parametrize(
+    "col, value, match", [("label", "X", "without a gain"), ("locale", None, "no locale")]
+)
+def test_unknown_label_or_missing_locale_raises(col, value, match):
+    """REL-5: a label with no gain would give a NaN ndcg that is not counted as excluded."""
+    bad = HAND.copy()
+    bad.loc[0, col] = value
+    with pytest.raises(ValueError, match=match):
+        metrics.per_query(bad, bad.score)

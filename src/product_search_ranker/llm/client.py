@@ -1,4 +1,4 @@
-"""One JSON-in, JSON-out LLM call; providers: replay (tests), gemini, ollama (SPEC 6.1)."""
+"""One JSON-in, JSON-out LLM call; providers: replay (tests), gemini (SPEC 6.1)."""
 
 import hashlib
 import json
@@ -11,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from product_search_ranker import config
 
-PROVIDERS = ("replay", "gemini", "ollama")
+PROVIDERS = ("replay", "gemini")
 FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$")
 FLASH_RE = re.compile(r"^models/gemini-(\d+(?:\.\d+)*)-flash$")
 
@@ -45,8 +45,7 @@ def complete_json(
     if provider == "replay":
         reply = _replay(prompt)
     else:
-        call = _gemini if provider == "gemini" else _ollama
-        reply = _with_retries(lambda: call(prompt, model))
+        reply = _with_retries(lambda: _gemini(prompt, model))
         if record:
             _record(prompt, reply)
     meta = {
@@ -159,26 +158,6 @@ def _gemini(prompt: str, model: str | None) -> dict:
     }
 
 
-def _ollama(prompt: str, model: str | None) -> dict:
-    model = model or config.ollama_model()
-    if not model:
-        raise SystemExit("PSR_OLLAMA_MODEL is not set")
-    body = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "format": "json",
-        "stream": False,
-        "options": {"temperature": 0},
-    }
-    data = _post("http://localhost:11434/api/chat", body, {})
-    return {
-        "model": model,
-        "text": data["message"]["content"],
-        "input_tokens": data.get("prompt_eval_count"),
-        "output_tokens": data.get("eval_count"),
-    }
-
-
 def list_gemini_models() -> list[str]:
     """Model names that support generateContent."""
     data = _get(f"{config.GEMINI_BASE}/models?pageSize=1000", _gemini_headers())
@@ -197,13 +176,6 @@ def pick_flash(names: list[str]) -> str | None:
     return max(found)[1].removeprefix("models/") if found else None
 
 
-def cost_usd(input_tokens: int, output_tokens: int) -> float | None:
-    prices = config.llm_prices()
-    if prices is None:
-        return None
-    return round(input_tokens / 1e6 * prices[0] + output_tokens / 1e6 * prices[1], 4)
-
-
 def ping(provider: str | None = None) -> dict:
     """`psr llm-ping`: pick the model if needed, make one tiny call, print model and tokens."""
     config.load_dotenv()
@@ -214,7 +186,7 @@ def ping(provider: str | None = None) -> dict:
         if model is None:
             raise SystemExit("no stable gemini-*-flash model in the model list")
         print(f"PSR_GEMINI_MODEL is not set; current Flash model: {model}")
-        print(f"set it in .env (PSR_GEMINI_MODEL={model}) and log the name and date in STATE.md")
+        print(f"set it in .env (PSR_GEMINI_MODEL={model}) and note the model name and date")
     obj, meta = complete_json(
         'Reply with this JSON object and nothing else: {"ok": true}', provider=provider, model=model
     )

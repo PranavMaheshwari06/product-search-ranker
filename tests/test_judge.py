@@ -19,10 +19,10 @@ def test_kappa_matches_sklearn():
     rng = np.random.default_rng(0)
     human = rng.choice(list("ESCI"), size=500, p=[0.5, 0.25, 0.05, 0.2])
     judged = np.where(rng.random(500) < 0.7, human, rng.choice(list("ESCI"), size=500))
-    assert agreement.cohen_kappa(human, judged) == pytest.approx(
+    m = agreement.confusion_counts(human, judged)
+    assert float(agreement.kappa_from_counts(m)) == pytest.approx(
         cohen_kappa_score(human, judged, labels=list("ESCI"))
     )
-    m = agreement.confusion_counts(human, judged)
     to_e = lambda x: np.where(x == "E", "E", "R")  # noqa: E731
     assert float(agreement.kappa_from_counts(agreement.exact_vs_rest(m))) == pytest.approx(
         cohen_kappa_score(to_e(human), to_e(judged))
@@ -130,3 +130,13 @@ def test_judge_and_agreement_end_to_end(judged_home, monkeypatch):
     assert sl["systems"]["good"]["human"] == 1.0
     assert len(report["examples"]) == agreement.N_EXAMPLES
     assert report["batch_effect"]["accuracy"]["value"] == 1.0
+
+
+def test_torn_cache_line_is_skipped_and_the_next_write_starts_a_new_line(tmp_path):
+    """QA-5: a crash mid-write leaves a partial last line; resuming must not crash on it."""
+    path = tmp_path / "cache.jsonl"
+    path.write_text('{"key": "a", "v": 1}\n{"key": "b", "v"')
+    assert set(judge._read_jsonl(path)) == {"a"}
+    with judge._append(path) as f:
+        f.write(json.dumps({"key": "b", "v": 2}) + "\n")
+    assert {k: r["v"] for k, r in judge._read_jsonl(path).items()} == {"a": 1, "b": 2}

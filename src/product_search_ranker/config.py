@@ -112,18 +112,8 @@ def gemini_model() -> str | None:
     return os.environ.get("PSR_GEMINI_MODEL") or None
 
 
-def ollama_model() -> str | None:
-    return os.environ.get("PSR_OLLAMA_MODEL") or None
-
-
 def llm_rpm() -> int:
     return int(os.environ.get("PSR_LLM_RPM", "10"))
-
-
-def llm_prices() -> tuple[float, float] | None:
-    """USD per million input and output tokens, only when the user set both. Never guessed."""
-    p_in, p_out = os.environ.get("PSR_PRICE_IN_PER_M"), os.environ.get("PSR_PRICE_OUT_PER_M")
-    return (float(p_in), float(p_out)) if p_in and p_out else None
 
 
 def replay_dir() -> Path:

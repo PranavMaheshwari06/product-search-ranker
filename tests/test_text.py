@@ -1,9 +1,4 @@
-from product_search_ranker.text import query_slices, strip_html, tokenize
-
-
-def test_strip_html_collapses_whitespace():
-    assert strip_html("<p>Hello&nbsp;<b>world</b></p>\n\n  x") == "Hello world x"
-    assert strip_html(None) == ""
+from product_search_ranker.text import query_slices, tokenize
 
 
 def test_tokenize_lowercases_strips_accents_and_keeps_numbers():

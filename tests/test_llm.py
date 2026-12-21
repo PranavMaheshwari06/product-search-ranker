@@ -36,9 +36,10 @@ def test_replay_missing_fixture_names_the_hash(fast):
         complete_json("hello", provider="replay")
 
 
-def test_gemini_reply_is_parsed_recorded_and_replayed(fast, monkeypatch):
+def test_gemini_reply_is_parsed_recorded_and_replayed(fast, monkeypatch, capsys):
+    key = "FAKE-KEY-7f3a9c"
     monkeypatch.setenv("PSR_GEMINI_MODEL", "gemini-test-flash")
-    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", key)
     sent = {}
 
     def post(url, body, headers):
@@ -53,13 +54,22 @@ def test_gemini_reply_is_parsed_recorded_and_replayed(fast, monkeypatch):
         "temperature": 0,
         "responseMimeType": "application/json",
     }
-    assert sent["headers"] == {"x-goog-api-key": "k"}
+    assert sent["headers"] == {"x-goog-api-key": key}
     assert (meta["input_tokens"], meta["output_tokens"], meta["retries"]) == (12, 5, 0)
 
-    saved = json.loads((config.replay_dir() / f"{client.prompt_hash('ping')}.json").read_text())
-    assert "k" not in json.dumps(saved["prompt_head"]) or saved["prompt_head"] == "ping"
+    saved = config.replay_dir() / f"{client.prompt_hash('ping')}.json"
+    assert saved.exists()
     obj, meta = complete_json("ping", provider="replay")
     assert obj == {"ok": True} and meta["provider"] == "replay"
+
+    # The key goes out in a header only: not into the replay fixture, a cache or the output.
+    written = [p for d in (config.replay_dir(), config.llm_cache_dir(True)) for p in d.rglob("*")]
+    assert saved in written
+    for p in written:
+        if p.is_file():
+            assert key not in p.read_text(), p
+    out = capsys.readouterr()
+    assert key not in out.out + out.err
 
 
 def test_no_key_header_without_a_key(fast, monkeypatch):
@@ -127,12 +137,3 @@ def test_pick_flash_takes_the_newest_stable_flash():
     ]
     assert client.pick_flash(names) == "gemini-10-flash"
     assert client.pick_flash(["models/gemini-2.5-pro"]) is None
-
-
-def test_cost_only_when_prices_are_set(monkeypatch):
-    monkeypatch.delenv("PSR_PRICE_IN_PER_M", raising=False)
-    monkeypatch.delenv("PSR_PRICE_OUT_PER_M", raising=False)
-    assert client.cost_usd(1_000_000, 1_000_000) is None
-    monkeypatch.setenv("PSR_PRICE_IN_PER_M", "0.5")
-    monkeypatch.setenv("PSR_PRICE_OUT_PER_M", "2")
-    assert client.cost_usd(1_000_000, 500_000) == 1.5

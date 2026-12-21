@@ -1,10 +1,8 @@
-"""Tokenizer, HTML stripping and query-slice regexes for English and Spanish."""
+"""Tokenizer and query-slice regexes for English and Spanish."""
 
 import re
 import unicodedata
 
-TAG_RE = re.compile(r"<[^>]*>")
-SPACE_RE = re.compile(r"\s+")
 TOKEN_RE = re.compile(r"[^\W_]+")
 
 # bm25s ships the English list; Spanish is short on purpose, no stemming either way.
@@ -23,13 +21,8 @@ NUMBER_OR_UNIT_RE = re.compile(rf"\d|\b({UNITS})\b", re.IGNORECASE)
 LENGTH_SLICES = ("len_1_2", "len_3_5", "len_6_plus")
 SLICES = (*LENGTH_SLICES, "negation", "number_or_unit", "brand_in_query")
 HARD_SLICES = ("negation", "number_or_unit", "brand_in_query")
-
-
-def strip_html(s: str | None) -> str:
-    if not s:
-        return ""
-    s = TAG_RE.sub(" ", s).replace("&nbsp;", " ").replace("&amp;", "&")
-    return SPACE_RE.sub(" ", s).strip()
+# Bump on any change to `tokenize`: BM25 indexes and feature caches record it and rebuild.
+TOKENIZER_VERSION = 1
 
 
 def normalize(s: str) -> str:

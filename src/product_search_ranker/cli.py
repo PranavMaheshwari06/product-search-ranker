@@ -157,7 +157,7 @@ def _review(args):
 def _add_llm_args(s) -> None:
     s.add_argument(
         "--provider",
-        choices=("replay", "gemini", "ollama"),
+        choices=("replay", "gemini"),
         help="default: replay with --fixtures, else PSR_LLM_PROVIDER or gemini",
     )
     s.add_argument("--record", action="store_true", help="save real replies as replay fixtures")
@@ -234,7 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=_serve)
 
     s = sub.add_parser("llm-ping", help="one tiny LLM call; picks the Gemini Flash model if unset")
-    s.add_argument("--provider", choices=("replay", "gemini", "ollama"))
+    s.add_argument("--provider", choices=("replay", "gemini"))
     s.set_defaults(func=_llm_ping)
 
     s = sub.add_parser("qu", help="LLM query understanding for hard queries (resumable)")

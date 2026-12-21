@@ -150,7 +150,7 @@ Reciprocal rank fusion of the bm25 and dense ranks within each query's candidate
 - Coverage: all hard queries in val and test, up to 3,000 hard queries from train (seed 0).
   Cached in `data/llm_cache/qu.jsonl` (append-only, resumable).
 - Reported on the hard-query slice only: `ltr` vs `ltr_qu` paired difference with CI, number
-  of LLM calls, tokens, cost per 1k queries when prices are set (6.1).
+  of LLM calls, tokens.
 
 ## 6. LLM layer and judge
 
@@ -164,13 +164,11 @@ Reciprocal rank fusion of the bm25 and dense ranks within each query's candidate
     `x-goog-api-key` only if `GEMINI_API_KEY` is set; in cloud sessions the network proxy adds
     it. Model name from config (`PSR_GEMINI_MODEL`); chunk 4 lists models
     (`GET /v1beta/models`), picks the current Flash model, and logs its exact name and the date.
-  - `ollama`: `POST http://localhost:11434/api/chat` with `format: "json"` (Stage L option).
 - `meta`: provider, model, input/output tokens (from `usageMetadata`), latency, retries.
 - Rate limit: config requests per minute (default 10), retry 429/5xx with backoff
   (5, 15, 45 s), then fail the item, not the run.
 - `--record`: save real responses as replay fixtures for the fixture queries.
-- Prices: `PSR_PRICE_IN_PER_M` and `PSR_PRICE_OUT_PER_M` in config, default unset. Reports show
-  tokens always and cost only when the user has set prices. Never guess a price.
+- Cost is not computed: no prices are tracked; reports show tokens.
 - `psr llm-ping`: one tiny call, prints model and token counts. First step of chunk 4.
 
 ### 6.2 Judge (`judge/sample.py`, `judge/judge.py`)
@@ -195,7 +193,7 @@ Reciprocal rank fusion of the bm25 and dense ranks within each query's candidate
   difference right, counted separately for pairs where the human-label CI excludes 0.
 - 20 disagreement examples (largest gain gap) with query, title, human label, judge label.
 - Output `reports/judge.json`: model, date, n_queries, n_pairs, n_missing, tokens, latency
-  p50/p95, cost if prices set, pair-level metrics, system-level table, batch-effect result,
+  p50/p95, pair-level metrics, system-level table, batch-effect result,
   examples.
 
 ## 7. Dependencies

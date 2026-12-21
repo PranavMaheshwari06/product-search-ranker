@@ -1,5 +1,6 @@
 """Dense retrieval (SPEC 5.2): multilingual-e5-small embeddings, cosine per candidate."""
 
+import json
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -23,6 +24,33 @@ def index_dir(locale: str, fixtures: bool = False) -> Path:
 
 def passage(title, brand, color, bullets) -> str:
     return "passage: " + " ".join(filter(None, (title, brand, color, (bullets or "")[:400])))
+
+
+def device() -> str:
+    """Where e5 runs: GPU embeddings are fp16, CPU ones fp32, so cached scores record it."""
+    import torch
+
+    return "cuda-fp16" if torch.cuda.is_available() else "cpu-fp32"
+
+
+def _meta(n_products: int, data_sha: str | None) -> dict:
+    """What an embedding index was built from; `meta.json` in its folder."""
+    return {"model": MODEL, "n_products": n_products, "data_sha": data_sha}
+
+
+def mismatch(path: Path, data_sha: str | None = None) -> str | None:
+    """Why the embeddings at `path` do not fit MODEL and the data, or None if they do.
+
+    `data_sha` None skips the data check (the demo's copy records its own in `demo_meta.json`).
+    """
+    meta_path = path / "meta.json"
+    if not meta_path.exists():
+        return "no meta.json"
+    meta = json.loads(meta_path.read_text())
+    n = len((path / "product_ids.txt").read_text().split("\n"))
+    want = _meta(n, data_sha if data_sha is not None else meta.get("data_sha"))
+    diff = [k for k in want if meta.get(k) != want[k]]
+    return f"meta.json differs in {', '.join(diff)}" if diff else None
 
 
 @lru_cache(maxsize=1)
@@ -68,8 +96,12 @@ def check_vram() -> None:
 
 def embed(locale: str, fixtures: bool = False) -> Path:
     """Embed every product of a locale, one saved shard per SHARD products; resumes from shards."""
-    out = index_dir(locale, fixtures)
+    from product_search_ranker.evaluate.run import data_sha
+
+    out, sha = index_dir(locale, fixtures), data_sha(fixtures)
     if (out / "embeddings.npy").exists():
+        if reason := mismatch(out, sha):
+            raise SystemExit(f"{out}: {reason}; delete it and rerun `psr embed` (a GPU job)")
         print(f"exists {out}", flush=True)
         return out
     check_vram()
@@ -112,6 +144,8 @@ def embed(locale: str, fixtures: bool = False) -> Path:
     with open(out / "embeddings.tmp", "wb") as f:
         np.save(f, emb)
     (out / "embeddings.tmp").rename(out / "embeddings.npy")
+    meta = {**_meta(len(emb), sha), "device": device()}
+    (out / "meta.json").write_text(json.dumps(meta))
     for i in range(n_shards):
         (out / f"part_{i:04d}.npy").unlink()
     print(f"wrote {out} ({len(emb):,} x {emb.shape[1]}, {time.time() - t0:.0f} s)", flush=True)
@@ -122,12 +156,20 @@ class DenseIndex:
     """Saved product embeddings plus the product_id -> row lookup."""
 
     def __init__(self, locale: str, fixtures: bool = False, path: Path | None = None):
+        """`path` given (the demo's sliced copy, provenance in `demo_meta.json`): meta is checked
+        only if present; otherwise the locale index must match MODEL and the data."""
         if path is None:
+            from product_search_ranker.evaluate.run import data_sha
+
             path = index_dir(locale, fixtures)
             if not (path / "embeddings.npy").exists():
                 if not fixtures:
                     raise SystemExit(f"{path} is missing: run `psr embed` first (a GPU job)")
                 embed(locale, fixtures)
+            if reason := mismatch(path, data_sha(fixtures)):
+                raise SystemExit(f"{path}: {reason}; delete it and rerun `psr embed`")
+        elif (path / "meta.json").exists() and (reason := mismatch(path)):
+            raise SystemExit(f"{path}: {reason}")
         self.emb = np.load(path / "embeddings.npy", mmap_mode="r")
         self.ids = (path / "product_ids.txt").read_text().split("\n")
         self.row = {pid: i for i, pid in enumerate(self.ids)}

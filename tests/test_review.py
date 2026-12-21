@@ -92,6 +92,9 @@ def test_attribute_gives_one_cause_per_irrelevant_slot():
 def test_audit_labels_every_shown_slot_and_resumes_from_its_cache(
     whole_catalogue_demo, tmp_path, monkeypatch
 ):
+    import pandas as pd
+
+    from product_search_ranker import config
     from product_search_ranker.judge import judge
 
     queries = tmp_path / "queries.csv"
@@ -99,31 +102,51 @@ def test_audit_labels_every_shown_slot_and_resumes_from_its_cache(
         "id,group,locale,query\n1,common,us,usb cable\n2,spanish,es,funda movil\n3,common,us,the\n"
     )
     monkeypatch.setattr(review, "queries_path", lambda: queries)
-    calls = []
+    calls, given = [], {}
 
     def fake_judge(rows, provider=None, model=None, record=False):
-        calls.append(rows.query_id.iloc[0])
-        labels = {p: "I" for p in rows.product_id}
-        return {"query_id": int(rows.query_id.iloc[0]), "labels": labels, "missing": []}
+        # E, S, C, I in turn down the sorted product ids (so every system's top 5 gets a mix);
+        # query 1's reply leaves out every third product, which makes those slots missing.
+        qid = int(rows.query_id.iloc[0])
+        calls.append(qid)
+        ids = sorted(rows.product_id)
+        labels = {p: "ESCI"[i % 4] for i, p in enumerate(ids)}
+        gone = ids[1::3] if qid == 1 else []
+        for p in gone:
+            del labels[p]
+        given.update({(qid, p): lab for p, lab in labels.items()})
+        return {"query_id": qid, "labels": labels, "missing": gone}
 
     monkeypatch.setattr(judge, "judge_query", fake_judge)
     a = json.loads(review.audit(fixtures=True).read_text())["audit"]
-    assert (
-        a["n_missing_labels"] == 0
-        and a["queries_asked_this_run"] == len(calls) > 0
-        and a["complete"]
-    )
-    for name in review.AUDIT_SYSTEMS:
-        assert a["systems"][name]["label_share"]["I"] == 1.0
-        assert set(a["systems"][name]["causes_of_I"]) == {"coverage"}  # no E anywhere
-    import pandas as pd
-
-    from product_search_ranker import config
-
     slots = pd.read_parquet(config.eval_reports_dir(True) / "review_queries.parquet")
     assert slots.groupby(["id", "system"]).size().max() <= 5
+    assert a["queries_asked_this_run"] == len(calls) > 0
+
+    # A slot whose product the judge left out has no label; it is counted, not read as I.
+    absent = slots[
+        [(int(i), p) not in given for i, p in zip(slots.id, slots.product_id, strict=True)]
+    ]
+    assert len(absent) > 0 and absent.id.eq(1).all() and absent.label_judge.isna().all()
+    assert a["n_missing_labels"] == len(absent) and not a["complete"]
+    for name in review.AUDIT_SYSTEMS:
+        mine = slots[slots.system == name]
+        got = [given.get((int(i), p)) for i, p in zip(mine.id, mine.product_id, strict=True)]
+        labelled = [g for g in got if g]
+        s = a["systems"][name]
+        assert s["slots"] == len(mine) and s["unlabelled_slots"] == got.count(None)
+        for lab in "ESCI":
+            assert s["label_share"][lab] == round(labelled.count(lab) / len(labelled), 4)
+
+    assert any(
+        len({k for k, v in a["systems"][n]["label_share"].items() if v}) > 1
+        for n in review.AUDIT_SYSTEMS
+    )
+
+    # The incomplete query is asked again on the next run; the complete ones are not.
+    n = len(calls)
     again = json.loads(review.audit(fixtures=True).read_text())["audit"]
-    assert again["queries_asked_this_run"] == 0
+    assert calls[n:] == [1] and again["queries_asked_this_run"] == 1
 
 
 def test_live_probes_and_local_concurrency_pass_on_the_fixture_app(

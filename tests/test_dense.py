@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -77,4 +79,20 @@ def test_embed_rejects_a_shard_with_the_wrong_row_count(prepared, fake_dense, mo
     out.mkdir(parents=True)
     np.save(out / "part_0000.npy", np.zeros((7, 64), dtype=np.float16))
     with pytest.raises(SystemExit, match="wrong row count"):
+        fake_dense.embed("us", fixtures=True)
+
+
+def test_embeddings_record_their_model_and_another_model_is_refused(
+    prepared, fake_dense, monkeypatch
+):
+    """REL-4: `meta.json` names the e5 model; a different MODEL stops load and embed."""
+    out = fake_dense.embed("us", fixtures=True)
+    meta = json.loads((out / "meta.json").read_text())
+    assert meta["model"] == fake_dense.MODEL and meta["n_products"] == len(
+        np.load(out / "embeddings.npy")
+    )
+    monkeypatch.setattr(fake_dense, "MODEL", "other/model")
+    with pytest.raises(SystemExit, match="model"):
+        fake_dense.DenseIndex("us", fixtures=True)
+    with pytest.raises(SystemExit, match="model"):
         fake_dense.embed("us", fixtures=True)

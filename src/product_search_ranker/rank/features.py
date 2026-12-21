@@ -14,7 +14,7 @@ import pandas as pd
 
 from product_search_ranker import config
 from product_search_ranker.retrieval import bm25, dense, hybrid
-from product_search_ranker.text import TOKEN_RE, normalize, tokenize
+from product_search_ranker.text import TOKEN_RE, TOKENIZER_VERSION, normalize, tokenize
 
 TEXT_COLUMNS = [
     "product_title",
@@ -56,9 +56,13 @@ def features_path(split: str, fixtures: bool = False) -> Path:
     return config.processed_dir(fixtures) / f"features_{split}.parquet"
 
 
-def _cached(path: Path, compute) -> np.ndarray:
+def _cached(path: Path, compute, n_rows: int) -> np.ndarray:
+    """`compute()` saved at `path`, or the saved copy if it holds one value per row."""
     if path.exists():
-        return np.load(path)
+        values = np.load(path)
+        if len(values) != n_rows:
+            raise SystemExit(f"{path}: {len(values)} values for {n_rows} rows; delete its folder")
+        return values
     values = np.asarray(compute(), dtype=np.float64)
     tmp = path.with_name(path.stem + ".tmp.npy")
     np.save(tmp, values)
@@ -122,36 +126,45 @@ def assemble(df: pd.DataFrame, scores: dict) -> pd.DataFrame:
     return out.join(text_features(df))
 
 
-def build(split: str, fixtures: bool = False) -> pd.DataFrame:
-    """Feature table for a split, rows in the order of the split's parquet file."""
+def _fingerprint(fixtures: bool) -> dict:
+    """What cached features depend on besides the split: data, feature list, tokenizer, e5."""
     from product_search_ranker.evaluate.run import data_sha
 
+    return {
+        "data_sha": data_sha(fixtures),
+        "features": FEATURES,
+        "tokenizer": TOKENIZER_VERSION,
+        "model": dense.MODEL,
+        "device": dense.device(),
+    }
+
+
+def build(split: str, fixtures: bool = False) -> pd.DataFrame:
+    """Feature table for a split, rows in the order of the split's parquet file.
+
+    A stale cache (other fingerprint) is cleared before anything is reused, and each cached
+    score array must hold one value per row, so a crashed build resumes only from its own work.
+    """
     path = features_path(split, fixtures)
     cache = path.with_suffix("")
-    # ponytail: rebuilt BM25 indexes or embeddings with unchanged data are not detected; delete
-    # features_* by hand then. Upgrade: hash the index files too.
-    fp = {"data_sha": data_sha(fixtures), "features": FEATURES, "model": dense.MODEL}
-    fp_path = cache / "fingerprint.json"
-    if path.exists():
-        if fp_path.exists() and json.loads(fp_path.read_text()) == fp:
-            return pd.read_parquet(path)
-        path.unlink()
-        shutil.rmtree(cache, ignore_errors=True)
-        print(f"{split}: cached features are stale, rebuilding", flush=True)
+    # ponytail: an index rebuilt with the same data, tokenizer and model is assumed to give the
+    # same scores (bm25s and e5 are deterministic); delete features_* by hand otherwise.
+    if _fresh(path, _fingerprint(fixtures)) and path.exists():
+        return pd.read_parquet(path)
     df = pd.read_parquet(
         config.processed_dir(fixtures) / f"{split}.parquet",
         columns=[*KEY_COLUMNS, "label", *TEXT_COLUMNS],
     )
-    cache.mkdir(parents=True, exist_ok=True)
-    fp_path.write_text(json.dumps(fp))
     keys = df[KEY_COLUMNS]
     scores = {}
     for field in bm25.FIELDS:
         scores[f"bm25_{field}"] = _cached(
-            cache / f"bm25_{field}.npy", lambda f=field: bm25.score(keys, fixtures, f)
+            cache / f"bm25_{field}.npy", lambda f=field: bm25.score(keys, fixtures, f), len(df)
         )
         print(f"{split}: bm25_{field} ready", flush=True)
-    scores["dense_cos"] = _cached(cache / "dense_cos.npy", lambda: dense.score(keys, fixtures))
+    scores["dense_cos"] = _cached(
+        cache / "dense_cos.npy", lambda: dense.score(keys, fixtures), len(df)
+    )
     print(f"{split}: dense_cos ready", flush=True)
     out = assemble(df, scores)
     out.insert(3, "label", df.label.to_numpy())
@@ -215,7 +228,7 @@ def _open_shard(qs: pd.DataFrame, qv, emb, ids, indexes):
 
 
 def build_open(split: str, fixtures: bool = False) -> pd.DataFrame:
-    """Feature table over the candidates the demo serves (Chunk M, `tasks/plan.md`).
+    """Feature table over the candidates the demo serves (setting (b) of the evaluation).
 
     Per query: the fused top N_RERANK of the full locale index (`hybrid.serving_rows`, as
     `DemoIndex`), so ranks, RRF and `n_candidates` look as they do at serving. Only served rows,
@@ -227,8 +240,6 @@ def build_open(split: str, fixtures: bool = False) -> pd.DataFrame:
     """
     import hashlib
 
-    from product_search_ranker.evaluate.run import data_sha
-
     path = open_path(split, fixtures)
     processed = config.processed_dir(fixtures)
     judged = pd.read_parquet(processed / f"{split}.parquet", columns=[*KEY_COLUMNS, "label"])
@@ -238,10 +249,8 @@ def build_open(split: str, fixtures: bool = False) -> pd.DataFrame:
     ]
     queries = queries.sort_values("query_id")
     fp = {
-        "data_sha": data_sha(fixtures),
+        **_fingerprint(fixtures),
         "queries_sha": hashlib.sha256(queries.to_csv(index=False).encode()).hexdigest(),
-        "features": FEATURES,
-        "model": dense.MODEL,
         "retrieve": [hybrid.N_RETRIEVE, hybrid.N_RERANK],
         "shard": OPEN_SHARD,
     }

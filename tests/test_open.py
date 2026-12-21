@@ -156,3 +156,51 @@ def test_eval_open_writes_shares_and_the_llm_check_resumes(opened, monkeypatch):
     llm = block["with_llm_labels"]["systems"]["ltr"]["all"]
     assert llm["unjudged"]["mean"] == 0 and llm["top1_unjudged"]["mean"] == 0  # judge filled all
     assert block["systems"]["ltr"]["all"]["top1_unjudged"]["mean"] >= 0
+
+
+def test_open_build_under_another_fingerprint_rebuilds_its_shards(home, fake_dense, monkeypatch):
+    """QA-4: `_fresh` clears shards cached under another fingerprint."""
+    main(["--fixtures", "prepare"])
+    monkeypatch.setattr(features, "OPEN_SHARD", 20)
+    good = features.build_open("val", fixtures=True)
+    path = features.open_path("val", True)
+    shard = sorted(path.with_suffix("").glob("us_*.parquet"))[0]
+    pd.read_parquet(shard).assign(bm25_all=-1.0).to_parquet(shard)
+    path.unlink()
+    (path.with_suffix("") / "fingerprint.json").write_text("{}")
+    pd.testing.assert_frame_equal(features.build_open("val", fixtures=True), good)
+
+
+def test_llm_check_asks_again_for_missing_labels_and_counts_unlabelled_slots(opened, monkeypatch):
+    """QA-5, REL-2: a reply that misses a product is asked again on the next run; until then
+    the label file holds only labelled pairs and eval-open counts the unlabelled top-5 slots."""
+    from product_search_ranker.judge import judge
+
+    if not (config.models_dir(True) / "ltr_open.txt").exists():
+        ltr.train(fixtures=True, name="ltr_open")
+    judge.open_cache_path(True).unlink(missing_ok=True)
+    calls, drop = [], [True]
+
+    def fake(prompt, provider=None, model=None, record=False):
+        ids = [line.split('"product_id": "')[1].split('"')[0] for line in prompt.splitlines()
+               if line.startswith('{"product_id"')]  # fmt: skip
+        calls.append(len(ids))
+        kept = ids[:-1] if drop[0] else ids
+        return [{"product_id": p, "label": "E"} for p in kept], {"input_tokens": 1}
+
+    monkeypatch.setattr(judge, "complete_json", fake)
+    with pytest.raises(SystemExit, match="no judge label"):
+        judge.run_open(fixtures=True, provider="gemini")
+    n_queries = len(calls) // 2  # each query asked twice: the first call and its retry
+    assert pd.read_parquet(judge.open_labels_path(True)).label_judge.notna().all()
+    main(["--fixtures", "eval-open"])
+    report = json.loads((config.eval_reports_dir(True) / "metrics.json").read_text())
+    assert sum(report["open_retrieval"]["with_llm_labels"]["n_unlabelled_slots"].values()) > 0
+
+    drop[0] = False
+    calls.clear()
+    judge.run_open(fixtures=True, provider="gemini")
+    assert len(calls) == n_queries  # every batch with a missing label was asked again
+    main(["--fixtures", "eval-open"])
+    report = json.loads((config.eval_reports_dir(True) / "metrics.json").read_text())
+    assert set(report["open_retrieval"]["with_llm_labels"]["n_unlabelled_slots"].values()) == {0}

@@ -14,7 +14,6 @@ from scipy.stats import kendalltau
 from product_search_ranker import config
 from product_search_ranker.evaluate import metrics, stats
 from product_search_ranker.judge import judge
-from product_search_ranker.llm.client import cost_usd
 
 LABELS = list(config.LABELS)
 N_EXAMPLES = 20
@@ -37,10 +36,6 @@ def kappa_from_counts(m: np.ndarray) -> np.ndarray:
     p_e = (m.sum(axis=-1) * m.sum(axis=-2)).sum(axis=-1) / n**2
     with np.errstate(invalid="ignore", divide="ignore"):
         return np.where(p_e < 1, (p_o - p_e) / (1 - p_e), np.nan)
-
-
-def cohen_kappa(human, judged) -> float:
-    return float(kappa_from_counts(confusion_counts(human, judged)))
 
 
 def exact_vs_rest(m: np.ndarray) -> np.ndarray:
@@ -186,7 +181,6 @@ def usage(fixtures: bool) -> dict:
         "output_tokens": tout,
         "latency_s_p50": round(float(np.percentile(lat, 50)), 3),
         "latency_s_p95": round(float(np.percentile(lat, 95)), 3),
-        "cost_usd": cost_usd(tin, tout),
     }
 
 
