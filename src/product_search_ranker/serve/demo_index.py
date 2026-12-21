@@ -20,13 +20,13 @@ import numpy as np
 import pandas as pd
 
 from product_search_ranker import config
-from product_search_ranker.evaluate import stats
+from product_search_ranker.evaluate.recall import block as recall_block
+from product_search_ranker.evaluate.recall import per_query as recall_per_query
 from product_search_ranker.rank import features, ltr
 from product_search_ranker.retrieval import bm25, dense
-from product_search_ranker.retrieval.hybrid import N_RERANK, N_RETRIEVE, fuse, serving_rows
+from product_search_ranker.retrieval.hybrid import N_RERANK, N_RETRIEVE, serving_rows
 from product_search_ranker.text import tokenize
 
-K_RECALL = 100
 N_LATENCY = 500
 N_CLOUD = 900  # background points on the demo page
 SHOWN = ["product_title", "product_brand", "product_color"]
@@ -239,55 +239,6 @@ class DemoIndex:
         }
 
 
-def _summary(values) -> dict:
-    lo, hi = stats.ci95(values)
-    mean = float(np.mean(values))
-    return {
-        "recall": round(mean, 4),
-        "ci95": [round(lo, 4), round(hi, 4)],
-        "n_queries": len(values),
-    }
-
-
-def recall(fixtures: bool = False) -> dict:
-    """Recall@100 of bm25, dense and their RRF fusion on the full locale indexes, test split."""
-    path = config.processed_dir(fixtures) / "test.parquet"
-    test = pd.read_parquet(path, columns=["query_id", "query", "locale", "product_id", "label"])
-    rows, n_excluded = [], {}
-    for loc, part in test.groupby("locale", sort=False):
-        bi, di = bm25.Bm25Index(loc, "all", fixtures), dense.DenseIndex(loc, fixtures)
-        if bi.ids != di.ids:
-            raise SystemExit(f"bm25 and dense {loc} indexes list products in different orders")
-        emb, ids = np.asarray(di.emb, dtype=np.float32), np.asarray(di.ids)
-        exact = part[part.label == "E"].groupby("query_id").product_id.agg(list)
-        queries = part.drop_duplicates("query_id")
-        n_excluded[loc] = int((~queries.query_id.isin(exact.index)).sum())
-        queries = queries[queries.query_id.isin(exact.index)]
-        t0 = time.time()
-        for start in range(0, len(queries), 128):
-            batch = queries.iloc[start : start + 128]
-            dmat = _query_vectors(batch["query"].tolist()) @ emb.T
-            for j, (qid, q) in enumerate(zip(batch.query_id, batch["query"], strict=True)):
-                e = {bi.row[p] for p in exact[qid]}
-                tops = fuse(bi.all_scores(q), dmat[j], ids)
-                rows.append((loc, *(len(e & set(t[:K_RECALL].tolist())) / len(e) for t in tops)))
-        print(f"recall {loc}: {len(queries):,} queries, {time.time() - t0:.0f} s", flush=True)
-    df = pd.DataFrame(rows, columns=["locale", "bm25", "dense", "rrf"])
-    parts = {**dict(tuple(df.groupby("locale", sort=False))), "all": df}
-    out = {s: {loc: _summary(p[s]) for loc, p in parts.items()} for s in ("bm25", "dense", "rrf")}
-    comparisons = []
-    for a, b in (("rrf", "bm25"), ("rrf", "dense")):
-        delta, (lo, hi) = stats.paired_diff(df[a], df[b])
-        comparisons.append(
-            {
-                "a": a, "b": b, "locale": "all", "delta": round(delta, 4),
-                "ci95": [round(lo, 4), round(hi, 4)],
-                "p_value": round(stats.sign_flip_p(df[a], df[b]), 4), "n_queries": len(df),
-            }
-        )  # fmt: skip
-    return {"recall@100": out, "comparisons": comparisons, "n_excluded_no_exact": n_excluded}
-
-
 def latency(index: DemoIndex, fixtures: bool = False, k: int = 10) -> dict:
     """Wall time of `search` for up to N_LATENCY of the demo's test queries, after a warm-up."""
     import torch
@@ -329,7 +280,7 @@ def report(fixtures: bool = False) -> Path:
         "split": "test",
         "retrieve_per_system": N_RETRIEVE,
         "rerank": N_RERANK,
-        **recall(fixtures),
+        **recall_block(*recall_per_query("test", fixtures)),
         "demo_index": {k: meta[k] for k in ("n_products", "n_test_queries", "built", "cloud")},
         "latency_ms": latency(DemoIndex(fixtures), fixtures),
     }

@@ -94,3 +94,58 @@ def block(pq: pd.DataFrame, counts: dict) -> dict:
         ],
         **counts,
     }
+
+
+STEPS_KEY = "retrieval_steps"
+
+
+def steps(tag: str, against: str | None = None, split: str = "test", fixtures: bool = False):
+    """One measured tokenizer/retrieval step (chunk F2): bm25 NDCG@10 on the judged candidates
+    and recall@100 of each list, saved per query under `tag`, with paired CIs against the
+    step `against` (the last kept one). Written to metrics.json under `retrieval_steps`."""
+    import json
+    from datetime import date
+
+    from product_search_ranker.evaluate import metrics
+    from product_search_ranker.evaluate import run as ev
+    from product_search_ranker.text import TOKENIZER_VERSION
+
+    out = ev.runs_dir(split, fixtures) / "steps"
+    out.mkdir(parents=True, exist_ok=True)
+    df = ev.load_split(split, fixtures)
+    nd = metrics.per_query(df, bm25.score(df, fixtures))
+    rec, counts = per_query(split, fixtures)
+    nd.to_parquet(out / f"{tag}_ndcg.parquet", index=False)
+    rec.to_parquet(out / f"{tag}_recall.parquet", index=False)
+
+    locs = (*config.LOCALES, "all")
+
+    def by_loc(frame, loc):
+        return frame if loc == "all" else frame[frame.locale == loc]
+
+    entry = {
+        "updated": date.today().isoformat(),
+        "git_sha": ev.git_sha(),
+        "tokenizer_version": TOKENIZER_VERSION,
+        "bm25_ndcg@10": {loc: ev.summary(by_loc(nd, loc)) for loc in locs},
+        **block(rec, counts),
+    }
+    if against:
+        nd0 = pd.read_parquet(out / f"{against}_ndcg.parquet")
+        m = rec.merge(pd.read_parquet(out / f"{against}_recall.parquet"), on=["query_id", "locale"])
+        entry["vs"] = against
+        entry["paired"] = [
+            {"metric": "bm25_ndcg@10", "locale": loc,
+             **ev.compare(by_loc(nd, loc), by_loc(nd0, loc))}
+            for loc in locs
+        ] + [
+            {"metric": f"recall@{K_RECALL} {s}", "locale": loc,
+             **paired(by_loc(m, loc)[f"{s}_x"], by_loc(m, loc)[f"{s}_y"])}
+            for s in ("bm25", "rrf") for loc in locs
+        ]  # fmt: skip
+    path = ev.report_path(split, fixtures)
+    report = json.loads(path.read_text()) if path.exists() else {}
+    report.setdefault(STEPS_KEY, {})[tag] = entry
+    path.write_text(json.dumps(report, indent=2) + "\n")
+    print(f"wrote {path} [{STEPS_KEY}][{tag}]", flush=True)
+    return path

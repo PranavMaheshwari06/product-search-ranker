@@ -8,7 +8,7 @@ import pytest
 from product_search_ranker import config
 from product_search_ranker.cli import main
 from product_search_ranker.rank import features
-from product_search_ranker.retrieval import bm25, dense
+from product_search_ranker.retrieval import bm25, dense, hybrid
 from product_search_ranker.serve import demo_index
 
 from .conftest import FIXTURE, fake_encode
@@ -89,7 +89,7 @@ def test_fuse_ranks_bm25_hits_and_dense_neighbours():
     ids = np.array(["a", "b", "c", "d"])
     b = np.array([0.0, 2.0, 1.0, 0.0])  # only b and c match any query word
     d = np.array([0.9, 0.1, 0.5, 0.2])
-    b_top, d_top, fused = demo_index.fuse(b, d, ids, n=3)
+    b_top, d_top, fused = hybrid.fuse(b, d, ids, n=3)
     assert ids[b_top].tolist() == ["b", "c"]
     assert ids[d_top].tolist() == ["a", "c", "d"]
     assert ids[fused].tolist()[0] == "c"  # second in both lists beats first in one
@@ -99,7 +99,7 @@ def test_fuse_breaks_ties_by_product_id():
     ids = np.array(["d", "b", "c", "a"])
     b = np.array([1.0, 1.0, 0.0, 1.0])
     d = np.zeros(4)
-    b_top, d_top, fused = demo_index.fuse(b, d, ids, n=3)
+    b_top, d_top, fused = hybrid.fuse(b, d, ids, n=3)
     assert ids[b_top].tolist() == ["a", "b", "d"]
     assert ids[d_top].tolist() == ["a", "b", "c"]
 
@@ -149,3 +149,17 @@ def test_report_has_recall_and_latency(demo):
     assert report["latency_ms"]["n_queries"] > 0
     cloud = report["demo_index"]["cloud"]
     assert 0.0 < cloud["variance_3d"] <= 1.0 and cloud["n_points"] > 0
+
+
+def test_steps_pairs_a_step_with_the_one_before(demo):
+    """The same tokenizer measured twice: every paired delta is exactly 0 and the entry lands
+    in metrics.json; QA-style mutation: comparing a step with itself must not show a gain."""
+    main(["--fixtures", "steps", "--tag", "s0"])
+    main(["--fixtures", "steps", "--tag", "s1", "--against", "s0"])
+    report = json.loads((config.eval_reports_dir(True) / "metrics.json").read_text())
+    s1 = report["retrieval_steps"]["s1"]
+    assert s1["vs"] == "s0" and "s0" in report["retrieval_steps"]
+    assert {p["metric"] for p in s1["paired"]} == {
+        "bm25_ndcg@10", "recall@100 bm25", "recall@100 rrf"
+    }  # fmt: skip
+    assert all(p["delta"] == 0 and p["n_queries"] > 0 for p in s1["paired"] if p["locale"] == "all")

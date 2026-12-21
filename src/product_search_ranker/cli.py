@@ -80,6 +80,13 @@ def _eval_open(args):
     evaluate(config.fixtures_mode(args.fixtures))
 
 
+def _steps(args):
+    from product_search_ranker.evaluate.recall import steps
+
+    steps(args.tag, args.against, fixtures=config.fixtures_mode(args.fixtures))
+    print("DONE psr steps", flush=True)
+
+
 def _gate(args):
     import json
 
@@ -209,6 +216,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("eval-open", help="top-5 shares on the candidates the demo serves (test)")
     s.set_defaults(func=_eval_open)
+
+    s = sub.add_parser("steps", help="bm25 NDCG@10 and recall@100 of one F2 step -> metrics.json")
+    s.add_argument("--tag", required=True, help="name of this step, e.g. f2_0_base")
+    s.add_argument("--against", help="tag of the step to compare with (paired CIs)")
+    s.set_defaults(func=_steps)
 
     target_help = "s3://bucket/prefix or local:<dir>; default PSR_PUBLISH_TARGET"
     target = os.environ.get("PSR_PUBLISH_TARGET")
