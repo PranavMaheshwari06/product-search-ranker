@@ -252,9 +252,10 @@ def test_lambda_loads_the_index_at_init_only_when_asked(monkeypatch):
 def test_concurrent_first_requests_load_once(monkeypatch, fake_dense):
     from product_search_ranker.serve import demo_index
 
-    built, release = [], threading.Event()
+    built, started, release = [], threading.Event(), threading.Event()
 
     def slow_index(fixtures):
+        started.set()
         release.wait(5)
         built.append(1)
         return object()
@@ -266,14 +267,10 @@ def test_concurrent_first_requests_load_once(monkeypatch, fake_dense):
     try:
         for t in threads:
             t.start()
-        while not api._index_lock.locked():
-            pass
+        assert started.wait(5)
         # A readiness probe during the load answers at once instead of queueing behind it.
-        try:
-            api.get_index(wait=False)
-            raise AssertionError("expected IndexUnavailable while loading")
-        except api.IndexUnavailable as e:
-            assert str(e) == "loading"
+        r = TestClient(api.app).get("/health")
+        assert (r.status_code, r.json()["detail"]) == (503, "loading")
         release.set()
         for t in threads:
             t.join(5)
@@ -302,9 +299,35 @@ def test_system_exit_at_request_time_answers_503(client, monkeypatch):
 def test_one_log_line_per_request_without_the_query(client, capsys):
     capsys.readouterr()
     client.get("/search", params={"q": "secretword cable"})
-    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    out, err = capsys.readouterr()
+    lines = [json.loads(x) for x in out.splitlines() if x.startswith("{")]
     assert [(x["path"], x["status"]) for x in lines] == [("/search", 200)]
-    assert "secretword" not in json.dumps(lines)
+    assert "secretword" not in out + err
+
+
+def test_a_request_that_raises_is_logged_and_keeps_the_headers(client, monkeypatch, capsys):
+    client.get("/health")
+
+    def broken(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(api._index, "explain", broken)
+    capsys.readouterr()
+    r = client.get("/explain", params={"q": "usb", "product_id": "B000"})
+    assert r.status_code == 500 and "content-security-policy" in r.headers
+    assert '"status": 500' in capsys.readouterr().out
+
+
+def test_missing_static_file_is_not_cached(client):
+    r = client.get("/static/nope.js")
+    assert r.status_code == 404 and "cache-control" not in r.headers
+
+
+def test_a_long_path_is_cut_in_the_log(client, capsys):
+    capsys.readouterr()
+    client.get("/" + "a" * 5000)
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert [len(x["path"]) for x in lines] == [128]
 
 
 def test_static_files_are_compressed_and_cached(client):

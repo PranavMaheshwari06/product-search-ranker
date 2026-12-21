@@ -17,7 +17,8 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
       - run: uv sync --frozen --no-group gpu --group cpu
       # Known vulnerabilities in the locked packages the images install (cpu group).
-      - run: uv export --frozen --no-default-groups --group cpu --no-emit-project -o /tmp/req.txt && uvx pip-audit --disable-pip -r /tmp/req.txt
+      # +cpu is dropped because PyPI has no local versions and pip-audit would skip torch.
+      - run: uv export --frozen --no-default-groups --group cpu --no-emit-project -o /tmp/req.txt && sed -i 's/+cpu//' /tmp/req.txt && uvx pip-audit==2.10.1 --disable-pip -r /tmp/req.txt
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q

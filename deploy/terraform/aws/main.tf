@@ -390,7 +390,7 @@ resource "aws_cloudwatch_metric_alarm" "kill_switch_errors" {
 # throttle it; throttles are not Errors, so they get their own alarm (the email reaches a person).
 resource "aws_cloudwatch_metric_alarm" "kill_switch_throttles" {
   alarm_name          = "${var.name}-kill-switch-throttles"
-  alarm_description   = "The kill switch was throttled: check psr and stop it by hand."
+  alarm_description   = "The kill switch was throttled: check psr and stop it by hand (disable the ${var.name}-restore rule first, or an alarm back to OK restores it)."
   namespace           = "AWS/Lambda"
   metric_name         = "Throttles"
   dimensions          = { FunctionName = aws_lambda_function.kill_switch.function_name }

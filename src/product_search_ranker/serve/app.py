@@ -44,14 +44,19 @@ SECURITY_HEADERS = {
 @app.middleware("http")
 async def _headers_and_log(request: Request, call_next):
     start = time.perf_counter()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:  # without this, a failed request has no log line and no security headers
+        log.exception("request failed: %s", request.url.path[:128])
+        response = JSONResponse({"detail": "internal error"}, status_code=500)
     response.headers.update(SECURITY_HEADERS)
-    if request.url.path.startswith("/static/"):
+    if request.url.path.startswith("/static/") and response.status_code < 400:
         # Not fingerprinted, so an hour, not a year: a new image's page is seen within the hour.
         response.headers["Cache-Control"] = "public, max-age=3600"
-    # One line per request for CloudWatch: the path only, never the query string (it holds q).
+    # One line per request for CloudWatch: the path only, never the query string (it holds q),
+    # and cut short: the caller picks the path and log volume is billed.
     ms = round((time.perf_counter() - start) * 1000, 1)
-    print(json.dumps({"path": request.url.path, "status": response.status_code, "ms": ms}))
+    print(json.dumps({"path": request.url.path[:128], "status": response.status_code, "ms": ms}))
     return response
 
 
@@ -83,6 +88,8 @@ def get_index(wait: bool = True):
     of loading them twice. Loading e5 here makes /health mean ready, and spares the first user.
     With wait=False a load already running answers "loading" at once instead of queueing."""
     global _index, _failed_at
+    if _index is not None:  # loaded: no lock, so a probe cannot collide with a request
+        return _index
     if not _index_lock.acquire(blocking=wait):
         raise IndexUnavailable("loading")
     try:
@@ -128,7 +135,7 @@ def reset_index() -> None:
 
 @app.exception_handler(IndexUnavailable)
 def _unavailable(request: Request, exc: IndexUnavailable):
-    # The cause is logged; the page and verify_aws retry after the header's seconds.
+    # The cause is logged; Retry-After tells a client when another try can succeed.
     return JSONResponse(
         {"detail": str(exc) or "index unavailable"},
         status_code=503,
@@ -165,7 +172,7 @@ def explain(
 def health():
     REQUESTS.labels("health").inc()
     # Ready only when the index and model load (503 otherwise); a probe during a load answers
-    # "loading" at once instead of holding a worker (or a Lambda environment) until it ends.
+    # "loading" at once instead of holding a worker until it ends.
     get_index(wait=False)
     return {"status": "ok"}
 

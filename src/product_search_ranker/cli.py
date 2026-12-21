@@ -115,7 +115,12 @@ def _serve(args):
 
     if args.fixtures:
         os.environ["PSR_DATA_MODE"] = "fixtures"
-    uvicorn.run("product_search_ranker.serve.app:app", host=args.host, port=args.port)
+    uvicorn.run(
+        "product_search_ranker.serve.app:app",
+        host=args.host,
+        port=args.port,
+        access_log=False,  # it would log the query string; the app logs the path itself
+    )
 
 
 def _llm_ping(args):
