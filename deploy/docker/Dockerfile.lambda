@@ -1,7 +1,8 @@
 # Lambda image: same payload as Dockerfile.api, served through Mangum (serve/lambda_handler.py).
-FROM public.ecr.aws/lambda/python:3.12
+# Base images by digest (tag kept for reading): a rebuild gets the same base until bumped here.
+FROM public.ecr.aws/lambda/python:3.12@sha256:ac81fb445707cc12a7779355c6665683dbe1b52df528b67d87965cce11726fc1
 
-COPY --from=ghcr.io/astral-sh/uv:0.9.21 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.9.21@sha256:15f68a476b768083505fe1dbfcc998344d0135f0ca1b8465c4760b323904f05a /uv /usr/local/bin/uv
 # LightGBM's OpenMP runtime.
 RUN dnf install -y libgomp && dnf clean all
 
@@ -21,8 +22,11 @@ ENV PYTHONPATH=/opt/venv/lib/python3.12/site-packages \
     MPLCONFIGDIR=/tmp/matplotlib \
     NUMBA_CACHE_DIR=/tmp/numba \
     XDG_CACHE_HOME=/tmp/.cache
+# The indexes were embedded with E5_REVISION; the build stops if the hub's main has moved.
+ARG E5_REVISION=614241f622f53c4eeff9890bdc4f31cfecc418b3
 RUN mkdir -p /opt/psr/hf_cache && /opt/venv/bin/python -c \
-    'from sentence_transformers import SentenceTransformer; SentenceTransformer("intfloat/multilingual-e5-small")'
+    'from sentence_transformers import SentenceTransformer; SentenceTransformer("intfloat/multilingual-e5-small")' \
+ && test "$(cat /opt/psr/hf_cache/hub/models--intfloat--multilingual-e5-small/refs/main)" = "$E5_REVISION"
 ENV HF_HUB_OFFLINE=1
 
 COPY models/ltr.txt models/ltr_meta.json /opt/psr/models/

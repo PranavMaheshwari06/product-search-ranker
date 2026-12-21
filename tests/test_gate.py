@@ -1,4 +1,3 @@
-import io
 import json
 
 import pytest
@@ -26,9 +25,8 @@ def test_gate_decisions():
 
 
 def test_parse_target():
-    assert pub.parse_target("s3://b/a/b/") == ("s3", "b", "a/b")
-    assert pub.parse_target("local:/x") == ("local", "/x", "")
-    for bad in ("s3://", "local:", "local:rel/x", "/x", "gs://b"):
+    assert str(pub.parse_target("local:/x")) == "/x"
+    for bad in ("s3://b/p", "local:", "local:rel/x", "/x", "gs://b"):
         with pytest.raises(SystemExit):
             pub.parse_target(bad)
 
@@ -54,49 +52,14 @@ def test_publish_local_then_read_back(built, tmp_path):
     assert pub.read_published(f"local:{out}") == report(0.7)
 
 
-def test_publish_dry_run_writes_nothing(built, tmp_path, monkeypatch):
-    monkeypatch.setattr(pub, "_s3_client", lambda s3=None: pytest.fail("no client on dry run"))
-    pub.publish("s3://bucket/p", fixtures=True, dry_run=True)
+def test_publish_dry_run_writes_nothing(built, tmp_path):
     pub.publish(f"local:{tmp_path / 'pub'}", fixtures=True, dry_run=True)
     assert not (tmp_path / "pub").exists()
-
-
-def test_publish_refuses_without_credentials(built, monkeypatch):
-    import boto3
-
-    monkeypatch.setattr(boto3.Session, "get_credentials", lambda self: None)
-    with pytest.raises(SystemExit, match="credentials"):
-        pub.publish("s3://bucket/p", fixtures=True)
 
 
 def test_publish_missing_model_refuses(home, tmp_path):
     with pytest.raises(SystemExit, match="missing"):
         pub.publish(f"local:{tmp_path / 'pub'}", fixtures=True)
-
-
-class FakeS3:
-    class exceptions:
-        class NoSuchKey(Exception):
-            pass
-
-    def __init__(self):
-        self.objects = {}
-
-    def upload_file(self, src, bucket, key):
-        self.objects[(bucket, key)] = open(src, "rb").read()
-
-    def get_object(self, Bucket, Key):
-        if (Bucket, Key) not in self.objects:
-            raise self.exceptions.NoSuchKey
-        return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
-
-
-def test_publish_s3_with_fake_client(built):
-    s3 = FakeS3()
-    assert pub.read_published("s3://b/models", s3=s3) is None
-    pub.publish("s3://b/models", fixtures=True, s3=s3)
-    assert ("b", "models/ltr.txt") in s3.objects
-    assert pub.read_published("s3://b/models", s3=s3) == report(0.7)
 
 
 def test_candidate_eval_leaves_metrics_json_alone(home):

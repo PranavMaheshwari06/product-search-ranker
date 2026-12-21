@@ -1,4 +1,8 @@
-"""`psr publish`: copy the model, its metrics and the demo index to S3 or a local folder."""
+"""`psr publish`: copy the model, its metrics and the demo index to a local folder.
+
+The Airflow DAG publishes there and gates against it. The Lambda image carries its own model and
+index, so nothing reads a published copy from S3 (the S3 target was dropped, decision D11).
+"""
 
 import json
 import shutil
@@ -10,31 +14,12 @@ from product_search_ranker.evaluate.gate import ndcg_all
 PUBLISHED_METRICS = "published_metrics.json"
 
 
-def parse_target(target: str) -> tuple[str, str, str]:
-    """-> (kind, bucket_or_dir, prefix). kind is "s3" or "local"."""
-    if target.startswith("s3://"):
-        bucket, _, prefix = target[5:].partition("/")
-        if not bucket:
-            raise SystemExit(f"bad target {target!r}: expected s3://bucket/prefix")
-        return "s3", bucket, prefix.strip("/")
+def parse_target(target: str) -> Path:
+    """`local:<abs dir>` -> the folder."""
     # Relative paths would resolve against each Airflow task's temp cwd: always "first run".
     if target.startswith("local:") and Path(target[6:]).is_absolute():
-        return "local", target[6:], ""
-    raise SystemExit(f"bad target {target!r}: expected s3://bucket/prefix or local:<abs dir>")
-
-
-def _key(prefix: str, name: str) -> str:
-    return f"{prefix}/{name}" if prefix else name
-
-
-def _s3_client(s3=None):
-    if s3 is not None:
-        return s3
-    import boto3
-
-    if boto3.Session().get_credentials() is None:
-        raise SystemExit("no AWS credentials found; set them or use --dry-run")
-    return boto3.client("s3")
+        return Path(target[6:])
+    raise SystemExit(f"bad target {target!r}: expected local:<abs dir>")
 
 
 def files_to_publish(fixtures: bool) -> dict[str, Path]:
@@ -55,37 +40,24 @@ def files_to_publish(fixtures: bool) -> dict[str, Path]:
         for p in sorted(demo.rglob("*")):
             if p.is_file():
                 files[f"demo/{p.relative_to(demo).as_posix()}"] = p
-    # Last, so a failed upload never leaves a new baseline next to a half-published model.
+    # Last, so a failed copy never leaves a new baseline next to a half-published model.
     files[PUBLISHED_METRICS] = metrics
     return files
 
 
-def read_published(target: str, s3=None) -> dict | None:
+def read_published(target: str) -> dict | None:
     """The metrics of the last publish, or None on the first run."""
-    kind, where, prefix = parse_target(target)
-    if kind == "local":
-        path = Path(where) / PUBLISHED_METRICS
-        return json.loads(path.read_text()) if path.exists() else None
-    client = _s3_client(s3)
-    try:
-        obj = client.get_object(Bucket=where, Key=_key(prefix, PUBLISHED_METRICS))
-    except client.exceptions.NoSuchKey:
-        return None
-    return json.loads(obj["Body"].read())
+    path = parse_target(target) / PUBLISHED_METRICS
+    return json.loads(path.read_text()) if path.exists() else None
 
 
-def publish(target: str, fixtures: bool = False, dry_run: bool = False, s3=None) -> None:
-    kind, where, prefix = parse_target(target)
-    files = files_to_publish(fixtures)
-    client = None if kind == "local" or dry_run else _s3_client(s3)
-    for name, src in files.items():
-        dest = f"s3://{where}/{_key(prefix, name)}" if kind == "s3" else str(Path(where) / name)
+def publish(target: str, fixtures: bool = False, dry_run: bool = False) -> None:
+    where = parse_target(target)
+    for name, src in files_to_publish(fixtures).items():
+        dest = where / name
         if dry_run:
             print(f"would copy {src} -> {dest}")
-        elif kind == "local":
-            Path(dest).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
-            print(f"wrote {dest}")
-        else:
-            client.upload_file(str(src), where, _key(prefix, name))
-            print(f"wrote {dest}")
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        print(f"wrote {dest}")

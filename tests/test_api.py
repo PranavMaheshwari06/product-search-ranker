@@ -1,5 +1,10 @@
+import base64
+import gzip
+import importlib
+import json
 import re
 import shutil
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -106,7 +111,9 @@ def test_missing_index_answers_503(client, monkeypatch, tmp_path):
     monkeypatch.setenv("PSR_HOME", str(tmp_path))
     try:
         assert client.get("/health").status_code == 503
-        assert client.get("/search", params={"q": "usb"}).status_code == 503
+        r = client.get("/search", params={"q": "usb"})
+        assert r.status_code == 503
+        assert r.headers["retry-after"] == str(api.RETRY_AFTER_S)
     finally:
         api.reset_index()
 
@@ -180,6 +187,7 @@ def test_head_is_answered(client, path):
         ("/search", {"q": "usb", "k": 101}, 422),
         ("/explain", {"q": "usb", "product_id": "x" * 33}, 422),
         ("/explain", {"q": "usb cable", "product_id": "not-a-product"}, 404),
+        ("/explain", {"q": "!!!", "product_id": "B000"}, 404),
     ],
 )
 def test_validation(client, path, params, status):
@@ -188,3 +196,119 @@ def test_validation(client, path, params, status):
 
 def test_lambda_handler_wraps_the_app():
     assert isinstance(lambda_handler.handler, Mangum)
+
+
+def test_search_reports_the_number_of_results_returned(client):
+    body = client.get("/search", params={"q": "!!! ??", "k": 5}).json()
+    assert body["results"] == [] and body["k"] == 0
+
+
+def _url_event(path: str, query: str = "") -> dict:
+    """A Lambda function URL event (payload format 2.0), as the live URL sends it."""
+    return {
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": path,
+        "rawQueryString": query,
+        "headers": {"host": "x.lambda-url.eu-central-1.on.aws", "accept-encoding": "gzip"},
+        "requestContext": {
+            "http": {"method": "GET", "path": path, "protocol": "HTTP/1.1", "sourceIp": "1.2.3.4"},
+            "domainName": "x.lambda-url.eu-central-1.on.aws",
+            "requestId": "r",
+            "stage": "$default",
+            "timeEpoch": 0,
+        },
+        "isBase64Encoded": False,
+    }
+
+
+def test_lambda_url_event_round_trip(client):
+    out = lambda_handler.handler(_url_event("/search", "q=usb+cable&k=3"), None)
+    assert out["statusCode"] == 200
+    assert out["headers"]["content-encoding"] == "gzip"
+    body = gzip.decompress(base64.b64decode(out["body"])) if out["isBase64Encoded"] else out["body"]
+    assert len(json.loads(body)["results"]) == 3
+
+
+def test_lambda_loads_the_index_at_init_only_when_asked(monkeypatch):
+    calls = []
+    monkeypatch.setattr(api, "get_index", lambda: calls.append(1))
+    monkeypatch.delenv("PSR_LOAD_AT_INIT", raising=False)
+    importlib.reload(lambda_handler)
+    assert calls == []
+    monkeypatch.setenv("PSR_LOAD_AT_INIT", "1")
+    importlib.reload(lambda_handler)
+    assert calls == [1]
+
+    def failing():
+        raise api.IndexUnavailable
+
+    monkeypatch.setattr(api, "get_index", failing)
+    importlib.reload(lambda_handler)  # a failed load still imports; requests answer 503
+    monkeypatch.undo()
+    importlib.reload(lambda_handler)
+
+
+def test_concurrent_first_requests_load_once(monkeypatch, fake_dense):
+    from product_search_ranker.serve import demo_index
+
+    built, release = [], threading.Event()
+
+    def slow_index(fixtures):
+        release.wait(5)
+        built.append(1)
+        return object()
+
+    monkeypatch.setattr(demo_index, "DemoIndex", slow_index)
+    api.reset_index()
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(api.get_index())) for _ in range(3)]
+    try:
+        for t in threads:
+            t.start()
+        while not api._index_lock.locked():
+            pass
+        # A readiness probe during the load answers at once instead of queueing behind it.
+        try:
+            api.get_index(wait=False)
+            raise AssertionError("expected IndexUnavailable while loading")
+        except api.IndexUnavailable as e:
+            assert str(e) == "loading"
+        release.set()
+        for t in threads:
+            t.join(5)
+        assert built == [1] and len(got) == 3 and len({id(i) for i in got}) == 1
+    finally:
+        release.set()
+        api.reset_index()
+
+
+def test_system_exit_at_request_time_answers_503(client, monkeypatch):
+    client.get("/health")  # loaded
+
+    def non_finite(texts):
+        raise SystemExit("non-finite embeddings")
+
+    monkeypatch.setattr(dense, "encode", non_finite)
+    for path, params in (
+        ("/search", {"q": "never seen before 1"}),
+        ("/explain", {"q": "never seen before 2", "product_id": "B000"}),
+    ):
+        r = client.get(path, params=params)
+        assert r.status_code == 503 and "retry-after" in r.headers
+    assert api._index is not None  # the loaded index stays; only that request failed
+
+
+def test_one_log_line_per_request_without_the_query(client, capsys):
+    capsys.readouterr()
+    client.get("/search", params={"q": "secretword cable"})
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert [(x["path"], x["status"]) for x in lines] == [("/search", 200)]
+    assert "secretword" not in json.dumps(lines)
+
+
+def test_static_files_are_compressed_and_cached(client):
+    r = client.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
+    assert r.headers["content-encoding"] == "gzip"
+    assert r.headers["cache-control"] == "public, max-age=3600"
+    assert "script-src 'self'" in r.headers["content-security-policy"]

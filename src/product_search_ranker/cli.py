@@ -210,7 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("eval-open", help="top-5 shares on the candidates the demo serves (test)")
     s.set_defaults(func=_eval_open)
 
-    target_help = "s3://bucket/prefix or local:<dir>; default PSR_PUBLISH_TARGET"
+    target_help = "local:<abs dir>; default PSR_PUBLISH_TARGET"
     target = os.environ.get("PSR_PUBLISH_TARGET")
     s = sub.add_parser("gate", help="exit 1 if the candidate is worse than the published model")
     s.add_argument("--target", default=target, required=target is None, help=target_help)

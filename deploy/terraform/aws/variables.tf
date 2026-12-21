@@ -25,9 +25,27 @@ variable "budget_email" {
 }
 
 variable "reserved_concurrency" {
-  description = "Max concurrent Lambda runs (caps what the public URL can cost). A new account with a 10-run quota rejects any reservation; set -1 there."
+  description = "Max concurrent Lambda runs (caps what the public URL can cost); -1 means no reservation. The account quota is 10 (checked 2026-12-18) and AWS keeps 10 unreserved, so any reservation is rejected until a quota increase."
   type        = number
-  default     = 2
+  default     = -1
+}
+
+variable "memory_mb" {
+  description = "Search function memory (CPU scales with it). 3008 fits the 50,000-product demo (peak 1,844 MB on 2026-12-16); the full catalogue needs about 5 GB: set it from the peak RSS measured in Final."
+  type        = number
+  default     = 3008
+}
+
+variable "cross_encoder" {
+  description = "Turn on F6, the cross-encoder that re-scores the top 20 (the image must carry its model). Off unless Final keeps it: it must add under 500 ms p95 on Lambda."
+  type        = bool
+  default     = false
+}
+
+variable "load_at_init" {
+  description = "Load the index and e5 in Lambda's init phase instead of the first request. Init is capped at 10 s and a longer one is re-run inside the first request; the load took 21 s on 2026-12-16, so off until Final measures both."
+  type        = bool
+  default     = false
 }
 
 variable "max_compute_seconds_per_5min" {

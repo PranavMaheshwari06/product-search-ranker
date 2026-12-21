@@ -6,6 +6,15 @@ provider "aws" {
       project = "product-search-ranker"
     }
   }
+
+  # The kill switch's restore writes this tag on the search function; it is not drift.
+  ignore_tags {
+    keys = ["psr-last-restore"]
+  }
+}
+
+locals {
+  budget_stop_percent = 80 # actual spend above this stops the function and blocks the restore
 }
 
 resource "aws_s3_bucket" "data" {
@@ -86,20 +95,11 @@ data "aws_iam_policy_document" "lambda_assume" {
   }
 }
 
+# The image carries the model and index, so the function reads nothing from S3 (decision D11).
 data "aws_iam_policy_document" "lambda" {
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.lambda.arn}:*"]
-  }
-
-  statement {
-    actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.data.arn}/*"]
-  }
-
-  statement {
-    actions   = ["s3:ListBucket"]
-    resources = [aws_s3_bucket.data.arn]
   }
 }
 
@@ -119,14 +119,15 @@ resource "aws_lambda_function" "search" {
   role          = aws_iam_role.lambda.arn
   package_type  = "Image"
   image_uri     = var.image_uri
-  memory_size   = 3008
+  memory_size   = var.memory_mb
   timeout       = 120 # two calls on a fresh image took about 111 s (60 s timeout, then 51.5 s)
   # Caps what a public URL can be made to cost; -1 removes the cap (see the variable).
   reserved_concurrent_executions = var.reserved_concurrency
 
   environment {
     variables = {
-      PSR_BUCKET = aws_s3_bucket.data.bucket
+      PSR_LOAD_AT_INIT  = var.load_at_init ? "1" : "0"
+      PSR_CROSS_ENCODER = var.cross_encoder ? "1" : "0"
     }
   }
 
@@ -154,7 +155,7 @@ resource "aws_budgets_budget" "monthly" {
 
   notification {
     comparison_operator        = "GREATER_THAN"
-    threshold                  = 80
+    threshold                  = local.budget_stop_percent
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = [var.budget_email]
@@ -173,7 +174,8 @@ resource "aws_budgets_budget" "monthly" {
 # Kill switch. Reserved concurrency limits how fast the public URL can spend, not the total, and
 # budget data arrives hours late, so three triggers stop the function: the budget's actual-spend
 # notification, a 5-minute and an hourly compute alarm (the errors and throttles alarms publish
-# to the same topic). `terraform apply` restores the concurrency.
+# to the same topic). A compute alarm back to OK restores it (see kill_switch.py for the guards);
+# `terraform apply` also restores the concurrency.
 data "aws_caller_identity" "current" {}
 
 resource "aws_sns_topic" "kill_switch" {
@@ -248,8 +250,24 @@ resource "aws_cloudwatch_log_group" "kill_switch" {
 
 data "aws_iam_policy_document" "kill_switch" {
   statement {
-    actions   = ["lambda:PutFunctionConcurrency"]
+    actions = [
+      "lambda:PutFunctionConcurrency",
+      "lambda:GetFunctionConcurrency",
+      "lambda:DeleteFunctionConcurrency",
+      "lambda:ListTags",
+      "lambda:TagResource",
+    ]
     resources = [aws_lambda_function.search.arn]
+  }
+
+  statement {
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = local.compute_alarm_arns
+  }
+
+  statement {
+    actions   = ["budgets:ViewBudget"]
+    resources = [aws_budgets_budget.monthly.arn]
   }
 
   statement {
@@ -279,7 +297,17 @@ resource "aws_lambda_function" "kill_switch" {
   timeout          = 30
 
   environment {
-    variables = { TARGET_FUNCTION = aws_lambda_function.search.function_name }
+    variables = {
+      TARGET_FUNCTION     = aws_lambda_function.search.function_name
+      TARGET_ARN          = aws_lambda_function.search.arn
+      RESTORE_CONCURRENCY = tostring(var.reserved_concurrency)
+      ALARM_NAMES = join(",", [
+        aws_cloudwatch_metric_alarm.compute.alarm_name,
+        aws_cloudwatch_metric_alarm.compute_fast.alarm_name,
+      ])
+      BUDGET_NAME         = aws_budgets_budget.monthly.name
+      BUDGET_STOP_PERCENT = tostring(local.budget_stop_percent)
+    }
   }
 
   depends_on = [aws_cloudwatch_log_group.kill_switch]
@@ -291,6 +319,40 @@ resource "aws_lambda_permission" "kill_switch_sns" {
   function_name = aws_lambda_function.kill_switch.function_name
   principal     = "sns.amazonaws.com"
   source_arn    = aws_sns_topic.kill_switch.arn
+}
+
+# Automatic restore (decision D9b): either compute alarm back to OK invokes the kill switch, which
+# restores only when both are OK, the budget stop has not fired and the last restore is over an
+# hour old. A second trip within the hour stays stopped until the next alarm change or an apply.
+locals {
+  compute_alarm_arns = [
+    aws_cloudwatch_metric_alarm.compute.arn,
+    aws_cloudwatch_metric_alarm.compute_fast.arn,
+  ]
+}
+
+resource "aws_cloudwatch_event_rule" "restore" {
+  name        = "${var.name}-restore"
+  description = "A compute alarm returned to OK: let the kill switch restore the search function."
+  event_pattern = jsonencode({
+    source        = ["aws.cloudwatch"]
+    "detail-type" = ["CloudWatch Alarm State Change"]
+    resources     = local.compute_alarm_arns
+    detail        = { state = { value = ["OK"] } }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "restore" {
+  rule = aws_cloudwatch_event_rule.restore.name
+  arn  = aws_lambda_function.kill_switch.arn
+}
+
+resource "aws_lambda_permission" "kill_switch_events" {
+  statement_id  = "events"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.kill_switch.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.restore.arn
 }
 
 resource "aws_sns_topic_subscription" "kill_switch" {
