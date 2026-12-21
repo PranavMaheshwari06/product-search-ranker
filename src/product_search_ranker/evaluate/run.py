@@ -100,11 +100,14 @@ def compare(a: pd.DataFrame, b: pd.DataFrame) -> dict:
 
 
 def git_sha() -> str:
-    """HEAD, plus `-dirty` when tracked files differ (the report is then not that commit)."""
+    """HEAD, plus `-dirty` when tracked files outside reports/ differ (not that commit)."""
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
         dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True
+            # reports/ is excluded: an earlier eval's own output must not mark the code dirty.
+            ["git", "status", "--porcelain", "--untracked-files=no", "--", ".", ":!reports"],
+            capture_output=True,
+            text=True,
         )
     except OSError:
         return "unknown"
