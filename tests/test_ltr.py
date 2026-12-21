@@ -35,10 +35,10 @@ def test_text_features_by_hand():
         }
     )
     r = features.text_features(df).iloc[0]
-    assert r.title_jaccard == 3 / 6  # {red, usb, cable} shared of 6 distinct tokens
-    assert r.query_tokens_in_title == 3 / 5
+    assert r.title_jaccard == 4 / 6  # {red, usb, cable, 2} shared ("2m" splits) of 6 distinct
+    assert r.query_tokens_in_title == 4 / 5
     assert (r.brand_in_query, r.color_in_query) == (0.0, 1.0)
-    assert r.number_match == 1.0  # "2" is in the bullets, not the title ("2m")
+    assert r.number_match == 1.0  # "2" is in the bullets
     assert (r.title_len, r.has_description, r.bullet_len) == (16.0, 0.0, 9.0)
     assert (r.query_len, r.n_candidates, r.locale_es) == (5.0, 1.0, 0.0)
 
