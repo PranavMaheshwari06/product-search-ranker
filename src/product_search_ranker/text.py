@@ -22,7 +22,7 @@ LENGTH_SLICES = ("len_1_2", "len_3_5", "len_6_plus")
 SLICES = (*LENGTH_SLICES, "negation", "number_or_unit", "brand_in_query")
 HARD_SLICES = ("negation", "number_or_unit", "brand_in_query")
 # Bump on any change to `tokenize`: BM25 indexes and feature caches record it and rebuild.
-TOKENIZER_VERSION = 1
+TOKENIZER_VERSION = 2
 
 
 def normalize(s: str) -> str:
@@ -34,10 +34,25 @@ def normalize(s: str) -> str:
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
+POSSESSIVE_RE = re.compile(r"(?<=[^\W\d_])['’]s\b")
+ES_PLURAL_ES = frozenset("lnrdzj")
+
+
+def singular(t: str, locale: str) -> str:
+    """Crude plural strip (RAG-5), alphabetic tokens of 4+ letters, same on index and query."""
+    if len(t) < 4 or not t.isalpha():
+        return t
+    if locale == "es":
+        if t.endswith("es") and t[-3] in ES_PLURAL_ES:
+            return t[:-2]
+        return t[:-1] if t.endswith("s") else t
+    return t[:-1] if t.endswith("s") and not t.endswith("ss") else t
+
+
 def tokenize(s: str | None, locale: str = "us") -> list[str]:
-    tokens = TOKEN_RE.findall(normalize(s or ""))
+    tokens = TOKEN_RE.findall(POSSESSIVE_RE.sub("", normalize(s or "")))
     stop = STOPWORDS_ES if locale == "es" else _english_stopwords()
-    return [t for t in tokens if t not in stop]
+    return [singular(t, locale) for t in tokens if t not in stop]
 
 
 def _english_stopwords() -> frozenset[str]:

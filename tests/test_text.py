@@ -28,3 +28,11 @@ def test_brand_in_query_needs_whole_tokens():
     assert "brand_in_query" in query_slices("nike running shoes", "us", ["Nike", "Adidas"])
     assert "brand_in_query" not in query_slices("sunike shoes", "us", ["Nike"])
     assert "brand_in_query" not in query_slices("nike shoes", "us", [None, ""])
+
+
+def test_plural_and_possessive_strip_both_locales():
+    # RAG-5: "men's shoes" was men, s, shoes; index and query now meet on one form.
+    assert tokenize("men's shoes", "us") == tokenize("men shoe", "us") == ["men", "shoe"]
+    assert tokenize("Women’s glass cups", "us") == ["women", "glass", "cup"]
+    assert tokenize("pantalones camisetas", "es") == tokenize("pantalon camiseta", "es")
+    assert tokenize("4 pcs 64gb", "us") == ["4", "pcs", "64gb"]  # short or not alphabetic: kept
